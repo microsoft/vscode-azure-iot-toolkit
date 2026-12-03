@@ -438,6 +438,29 @@ export class Utility {
         }
     }
 
+    public static async getDeviceConnectionString(iotHubConnectionString: string, deviceId: string): Promise<string> {
+        const registry = Registry.fromConnectionString(iotHubConnectionString);
+        const hostName = Utility.getHostName(iotHubConnectionString);
+
+        return new Promise<string>((resolve, reject) => {
+            registry.get(deviceId, (err, device) => {
+                if (err) {
+                    reject(err);
+                } else if (device.authentication?.symmetricKey?.primaryKey != null) {
+                    resolve(DeviceConnectionString.createWithSharedAccessKey(
+                        hostName,
+                        device.deviceId,
+                        device.authentication.symmetricKey.primaryKey,
+                    ));
+                } else if (device.authentication?.x509Thumbprint?.primaryThumbprint != null) {
+                    resolve(DeviceConnectionString.createWithX509Certificate(hostName, device.deviceId));
+                } else {
+                    reject(new Error(`Device '${deviceId}' does not have supported authentication credentials.`));
+                }
+            });
+        });
+    }
+
     public static generateIoTHubAxiosRequestConfig(iotHubConnectionString: string, url: string, method: Method, data?: any): AxiosRequestConfig {
         return {
             url,
