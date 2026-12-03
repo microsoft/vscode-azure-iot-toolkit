@@ -41,6 +41,7 @@ export class Simulator {
   private cancelToken: boolean;
   private totalStatus: SendStatus;
   private closeDuration: number;
+  private deviceListRequestVersion = 0;
   private readonly deviceConnectionStringById = new Map<string, string>();
   private persistedInputs: {
     hostName: string;
@@ -84,12 +85,13 @@ export class Simulator {
   }
 
   public async getInputDeviceList(): Promise<{ deviceId: string; label: string }[]> {
-    this.iotHubConnectionString = await Utility.getConnectionString(
-      Constants.IotHubConnectionStringKey,
-      Constants.IotHubConnectionStringTitle,
-      false,
-    );
-    const devices = await Utility.getFilteredDeviceList(this.iotHubConnectionString, false);
+    const requestVersion = ++this.deviceListRequestVersion;
+    const iotHubConnectionString = this.iotHubConnectionString;
+    const devices = await Utility.getFilteredDeviceList(iotHubConnectionString, false);
+    if (requestVersion !== this.deviceListRequestVersion ||
+      iotHubConnectionString !== this.iotHubConnectionString) {
+      return [];
+    }
     this.deviceConnectionStringById.clear();
     return devices.map((device) => {
       this.deviceConnectionStringById.set(device.deviceId, device.connectionString);

@@ -11,14 +11,14 @@ import { Utility } from "../src/utility";
 suite("Simulator Tests", () => {
 
     test("keeps device connection strings in the extension host", async () => {
-        const originalGetConnectionString = Utility.getConnectionString;
         const originalGetFilteredDeviceList = Utility.getFilteredDeviceList;
         const originalGetDeviceConnectionString = Utility.getDeviceConnectionString;
         const simulator = Simulator.getInstance({} as any) as any;
         const originalSend = simulator.sendD2CMessageFromMultipleDevicesRepeatedly;
+        const originalConnectionString = simulator.iotHubConnectionString;
 
         try {
-            (Utility as any).getConnectionString = async () => "HostName=test.azure-devices.net";
+            simulator.iotHubConnectionString = "HostName=test.azure-devices.net";
             (Utility as any).getFilteredDeviceList = async () => [{
                 deviceId: "device-a",
                 label: "Device A",
@@ -41,10 +41,61 @@ suite("Simulator Tests", () => {
 
             assert.deepStrictEqual(resolvedConnectionStrings, ["must-not-leak"]);
         } finally {
-            (Utility as any).getConnectionString = originalGetConnectionString;
             (Utility as any).getFilteredDeviceList = originalGetFilteredDeviceList;
             (Utility as any).getDeviceConnectionString = originalGetDeviceConnectionString;
             simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
+            simulator.iotHubConnectionString = originalConnectionString;
+        }
+    });
+
+    test("ignores stale device list responses", async () => {
+        const originalGetFilteredDeviceList = Utility.getFilteredDeviceList;
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        let resolveFirstRequest: (devices: DeviceItem[]) => void = () => undefined;
+        const firstRequestResult = new Promise<DeviceItem[]>((resolve) => {
+            resolveFirstRequest = resolve;
+        });
+
+        try {
+            (Utility as any).getFilteredDeviceList = async (connectionString: string) => {
+                if (connectionString.includes("hub-a")) {
+                    return firstRequestResult;
+                }
+                return [{
+                    deviceId: "shared-device",
+                    label: "Hub B Device",
+                    connectionString: "hub-b-device-connection-string",
+                } as DeviceItem];
+            };
+
+            simulator.deviceConnectionStringById.clear();
+            simulator.iotHubConnectionString = "HostName=hub-a.azure-devices.net";
+            const staleRequest = simulator.getInputDeviceList();
+
+            simulator.iotHubConnectionString = "HostName=hub-b.azure-devices.net";
+            const currentDevices = await simulator.getInputDeviceList();
+
+            resolveFirstRequest([{
+                deviceId: "shared-device",
+                label: "Hub A Device",
+                connectionString: "hub-a-device-connection-string",
+            } as DeviceItem]);
+            const staleDevices = await staleRequest;
+
+            assert.deepStrictEqual(currentDevices, [{
+                deviceId: "shared-device",
+                label: "Hub B Device",
+            }]);
+            assert.deepStrictEqual(staleDevices, []);
+            assert.strictEqual(
+                simulator.deviceConnectionStringById.get("shared-device"),
+                "hub-b-device-connection-string",
+            );
+        } finally {
+            (Utility as any).getFilteredDeviceList = originalGetFilteredDeviceList;
+            simulator.deviceConnectionStringById.clear();
+            simulator.iotHubConnectionString = originalConnectionString;
         }
     });
 
