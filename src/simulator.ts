@@ -218,10 +218,13 @@ export class Simulator {
     if (!this.processing) {
       this.processing = true;
       try {
+        const hasDuplicateDeviceIds = Array.isArray(deviceIds) &&
+          new Set(deviceIds).size !== deviceIds.length;
         if (!Array.isArray(deviceIds) ||
           deviceIds.length === 0 ||
           deviceIds.length > MAX_DEVICES_PER_SEND ||
-          deviceIds.some((deviceId) => typeof deviceId !== "string")) {
+          deviceIds.some((deviceId) => typeof deviceId !== "string") ||
+          hasDuplicateDeviceIds) {
           this.output("Invalid Operation.");
           return;
         }

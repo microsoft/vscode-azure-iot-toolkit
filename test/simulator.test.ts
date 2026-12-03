@@ -76,6 +76,7 @@ suite("Simulator Tests", () => {
     test("rejects unbounded simulator sends", async () => {
         const simulator = Simulator.getInstance({} as any) as any;
         const originalStatus = simulator.totalStatus;
+        const originalSend = simulator.sendD2CMessageFromMultipleDevicesRepeatedly;
 
         try {
             simulator.totalStatus = undefined;
@@ -105,8 +106,25 @@ suite("Simulator Tests", () => {
                 0,
             );
             assert.strictEqual(simulator.totalStatus, undefined);
+
+            let sendCalled = false;
+            simulator.deviceConnectionStringById.clear();
+            simulator.deviceConnectionStringById.set("device-a", "not-used");
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = async () => {
+                sendCalled = true;
+            };
+            await simulator.sendD2CMessage(
+                ["device-a", "device-a"],
+                "test",
+                false,
+                1,
+                0,
+            );
+            assert.strictEqual(sendCalled, false);
         } finally {
             simulator.totalStatus = originalStatus;
+            simulator.deviceConnectionStringById.clear();
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
         }
     });
 });

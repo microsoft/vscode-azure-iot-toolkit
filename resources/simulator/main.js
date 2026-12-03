@@ -3,7 +3,9 @@ import ViewUIPlus from 'view-ui-plus';
 import 'view-ui-plus/dist/styles/viewuiplus.css';
 import axios from 'axios';
 
+const MAX_DEVICES_PER_SEND = 100;
 const MAX_MESSAGES_PER_DEVICE = 1000;
+const MAX_TOTAL_MESSAGES = 10000;
 const appElement = document.getElementById("app");
 const endpoint = appElement.getAttribute("data-endpoint");
 const authToken = appElement.getAttribute("data-auth-token");
@@ -90,6 +92,30 @@ const app = createApp({
           new Error(`Up to ${MAX_MESSAGES_PER_DEVICE} messages per device are allowed.`)
         );
       }
+      if (rule.field === "numbers" &&
+        this.formItem.deviceIds.length * numericValue > MAX_TOTAL_MESSAGES) {
+        return callback(
+          new Error(`Send at most ${MAX_TOTAL_MESSAGES} messages total.`)
+        );
+      }
+      callback();
+    };
+    const deviceIdsValidator = (rule, value, callback) => {
+      if (!Array.isArray(value)) {
+        return callback();
+      }
+      if (value.length > MAX_DEVICES_PER_SEND) {
+        return callback(
+          new Error(`Choose at most ${MAX_DEVICES_PER_SEND} devices.`)
+        );
+      }
+      const messagesPerDevice = Number(this.formItem.numbers);
+      if (Number.isSafeInteger(messagesPerDevice) &&
+        value.length * messagesPerDevice > MAX_TOTAL_MESSAGES) {
+        return callback(
+          new Error(`Send at most ${MAX_TOTAL_MESSAGES} messages total.`)
+        );
+      }
       callback();
     };
     const messageParseValidator = async (rule, value, callback) => {
@@ -152,7 +178,8 @@ const app = createApp({
             min: 1,
             message: "Choose at least one device",
             trigger: "change"
-          }
+          },
+          { validator: deviceIdsValidator, trigger: "change" }
         ]
       },
       messageInputAreaTab: "Write",
