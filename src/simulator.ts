@@ -160,13 +160,16 @@ export class Simulator {
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
         deviceIds.push(deviceItem.deviceId);
+        const deviceIdsPersisted = this.persistedInputs.deviceIds;
+        if (this.isProcessing()) {
+          return;
+        }
         this.iotHubConnectionString = iotHubConnectionString;
         this.deviceConnectionStringById.clear();
         this.deviceConnectionStringById.set(
           deviceItem.deviceId,
           deviceItem.connectionString,
         );
-        const deviceIdsPersisted = this.persistedInputs.deviceIds;
         await this.showWebview(
           hostName !== hostNamePersisted ||
             deviceIds !== deviceIdsPersisted,
@@ -198,6 +201,9 @@ export class Simulator {
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
         const deviceIdsPersisted = this.persistedInputs.deviceIds;
+        if (this.isProcessing()) {
+          return;
+        }
         this.iotHubConnectionString = iotHubConnectionString;
         this.deviceConnectionStringById.clear();
         await this.showWebview(
@@ -232,19 +238,24 @@ export class Simulator {
           this.output("Invalid Operation.");
           return;
         }
+        const iotHubConnectionString = this.iotHubConnectionString;
         const deviceConnectionStrings: string[] = [];
         for (const deviceId of deviceIds) {
           let deviceConnectionString = this.deviceConnectionStringById.get(deviceId);
           if (!deviceConnectionString) {
             try {
               deviceConnectionString = await Utility.getDeviceConnectionString(
-                this.iotHubConnectionString,
+                iotHubConnectionString,
                 deviceId,
               );
             } catch (err) {
               const message = `Failed to retrieve credentials for device '${deviceId}': ${err.message}`;
               this.output(message);
               vscode.window.showErrorMessage(message);
+              return;
+            }
+            if (iotHubConnectionString !== this.iotHubConnectionString) {
+              this.output("Device information is stale. Reopen the simulator and try again.");
               return;
             }
             this.deviceConnectionStringById.set(deviceId, deviceConnectionString);

@@ -141,6 +141,84 @@ suite("Simulator Tests", () => {
         }
     });
 
+    test("does not switch hubs during credential lookup", async () => {
+        const originalGetConnectionString = Utility.getConnectionString;
+        const originalGetDeviceList = Utility.getDeviceList;
+        const originalGetDeviceConnectionString = Utility.getDeviceConnectionString;
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        const originalProcessing = simulator.processing;
+        const originalCloseDuration = simulator.closeDuration;
+        const originalSend = simulator.sendD2CMessageFromMultipleDevicesRepeatedly;
+        const originalShowWebview = simulator.showWebview;
+        const originalTelemetry = simulator.telemetry;
+        let resolveDeviceList: (devices: DeviceItem[]) => void = () => undefined;
+        let resolveDeviceCredential: (connectionString: string) => void = () => undefined;
+        let markDeviceListStarted: () => void = () => undefined;
+        let markCredentialLookupStarted: () => void = () => undefined;
+        const deviceListResult = new Promise<DeviceItem[]>((resolve) => {
+            resolveDeviceList = resolve;
+        });
+        const deviceCredentialResult = new Promise<string>((resolve) => {
+            resolveDeviceCredential = resolve;
+        });
+        const deviceListStarted = new Promise<void>((resolve) => {
+            markDeviceListStarted = resolve;
+        });
+        const credentialLookupStarted = new Promise<void>((resolve) => {
+            markCredentialLookupStarted = resolve;
+        });
+
+        try {
+            simulator.iotHubConnectionString = "HostName=hub-a.azure-devices.net";
+            simulator.processing = false;
+            simulator.closeDuration = 0;
+            simulator.deviceConnectionStringById.clear();
+            (Utility as any).getConnectionString = async () => "HostName=hub-b.azure-devices.net";
+            (Utility as any).getDeviceList = async () => {
+                markDeviceListStarted();
+                return deviceListResult;
+            };
+            (Utility as any).getDeviceConnectionString = async () => {
+                markCredentialLookupStarted();
+                return deviceCredentialResult;
+            };
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = async () => undefined;
+            simulator.showWebview = async () => undefined;
+            simulator.telemetry = async () => undefined;
+
+            const launch = simulator.launch(undefined);
+            await deviceListStarted;
+            const send = simulator.sendD2CMessage(["shared-device"], "test", false, 1, 0);
+            await credentialLookupStarted;
+
+            resolveDeviceList([]);
+            await launch;
+            resolveDeviceCredential("hub-a-device-connection-string");
+            await send;
+
+            assert.strictEqual(
+                simulator.iotHubConnectionString,
+                "HostName=hub-a.azure-devices.net",
+            );
+            assert.strictEqual(
+                simulator.deviceConnectionStringById.get("shared-device"),
+                "hub-a-device-connection-string",
+            );
+        } finally {
+            (Utility as any).getConnectionString = originalGetConnectionString;
+            (Utility as any).getDeviceList = originalGetDeviceList;
+            (Utility as any).getDeviceConnectionString = originalGetDeviceConnectionString;
+            simulator.deviceConnectionStringById.clear();
+            simulator.iotHubConnectionString = originalConnectionString;
+            simulator.processing = originalProcessing;
+            simulator.closeDuration = originalCloseDuration;
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
+            simulator.showWebview = originalShowWebview;
+            simulator.telemetry = originalTelemetry;
+        }
+    });
+
     test("requires the simulator request token", async () => {
         const server = new LocalServer({} as any);
         await server.startServer();
