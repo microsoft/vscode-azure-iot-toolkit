@@ -17,6 +17,10 @@ import { SimulatorWebview } from "./simulatorwebview/simulatorwebview";
 import { TelemetryClient } from "./telemetryClient";
 import { Utility } from "./utility";
 
+const MAX_DEVICES_PER_SEND = 100;
+const MAX_MESSAGES_PER_DEVICE = 1000;
+const MAX_TOTAL_MESSAGES = 10000;
+
 export class Simulator {
   public static getInstance(context?: vscode.ExtensionContext) {
     if (!Simulator.instance) {
@@ -37,9 +41,11 @@ export class Simulator {
   private cancelToken: boolean;
   private totalStatus: SendStatus;
   private closeDuration: number;
+  private deviceListRequestVersion = 0;
+  private readonly deviceConnectionStringById = new Map<string, string>();
   private persistedInputs: {
     hostName: string;
-    deviceConnectionStrings: string[];
+    deviceIds: string[];
     numbers: string;
     interval: string;
     intervalUnit: string;
@@ -60,7 +66,7 @@ export class Simulator {
     this.iotHubConnectionString = undefined;
     this.persistedInputs = {
       hostName: "",
-      deviceConnectionStrings: [],
+      deviceIds: [],
       numbers: "",
       interval: "",
       intervalUnit: "",
@@ -78,13 +84,22 @@ export class Simulator {
     await _IoTHubResourceExplorer.selectIoTHub();
   }
 
-  public async getInputDeviceList(): Promise<DeviceItem[]> {
-    this.iotHubConnectionString = await Utility.getConnectionString(
-      Constants.IotHubConnectionStringKey,
-      Constants.IotHubConnectionStringTitle,
-      false,
-    );
-    return await Utility.getFilteredDeviceList(this.iotHubConnectionString, false);
+  public async getInputDeviceList(): Promise<{ deviceId: string; label: string }[]> {
+    const requestVersion = ++this.deviceListRequestVersion;
+    const iotHubConnectionString = this.iotHubConnectionString;
+    const devices = await Utility.getFilteredDeviceList(iotHubConnectionString, false);
+    if (requestVersion !== this.deviceListRequestVersion ||
+      iotHubConnectionString !== this.iotHubConnectionString) {
+      return [];
+    }
+    this.deviceConnectionStringById.clear();
+    return devices.map((device) => {
+      this.deviceConnectionStringById.set(device.deviceId, device.connectionString);
+      return {
+        deviceId: device.deviceId,
+        label: device.label,
+      };
+    });
   }
 
   public isProcessing(): boolean {
@@ -95,18 +110,18 @@ export class Simulator {
     this.cancelToken = true;
   }
 
-  public async telemetry(eventName: string, result: boolean, properties?: { [key: string]: string; }) {
+  public async telemetry(eventName: string, result: boolean, properties?: { [key: string]: string | number; }) {
     if (eventName === Constants.SimulatorLaunchEvent) {
       TelemetryClient.sendEvent(eventName, {
         Result: result ? "Success" : "Fail",
-        [Constants.errorProperties.Message]: result ? undefined : properties.error,
+        [Constants.errorProperties.Message]: result ? undefined : String(properties.error),
         QuitWhenProcessing: this.isProcessing() ? "True" : "False",
       }, this.iotHubConnectionString);
     } else if (eventName === Constants.SimulatorSendEvent) {
       if (result) {
         TelemetryClient.sendEvent(eventName, {
           Result: "Success",
-          DeviceNumber: "" + properties.deviceConnectionStrings.length,
+          DeviceNumber: String(properties.devices),
           IterationsPerDevice: "" + properties.numbers,
           Interval: "" + properties.interval,
           MessageBodyType: "" + properties.messageBodyType,
@@ -120,14 +135,14 @@ export class Simulator {
     } else if (eventName === Constants.SimulatorCloseEvent) {
         TelemetryClient.sendEvent(eventName, {
           Result: result ? "Success" : "Fail",
-          IsReload: properties.reload,
+          IsReload: String(properties.reload),
           QuitWhenProcessing: this.isProcessing() ? "True" : "False",
         }, this.iotHubConnectionString);
     }
   }
 
   public async launch(deviceItem: DeviceItem): Promise<void> {
-    const deviceConnectionStrings = [];
+    const deviceIds = [];
     if (this.isProcessing()) {
       this.closeDuration = 3500;
       await this.showWebview(false);
@@ -135,28 +150,36 @@ export class Simulator {
       await this.delay(this.closeDuration);
       this.closeDuration = 0;
     } else {
-      this.iotHubConnectionString = await Utility.getConnectionString(
+      const iotHubConnectionString = await Utility.getConnectionString(
         Constants.IotHubConnectionStringKey,
         Constants.IotHubConnectionStringTitle,
         true,
       );
       if (deviceItem) {
-        const hostName = ConnectionString.parse(this.iotHubConnectionString)
+        const hostName = ConnectionString.parse(iotHubConnectionString)
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
-        deviceConnectionStrings.push(deviceItem.connectionString);
-        const deviceConnectionStringsPersisted = this.persistedInputs
-          .deviceConnectionStrings;
+        deviceIds.push(deviceItem.deviceId);
+        const deviceIdsPersisted = this.persistedInputs.deviceIds;
+        if (this.isProcessing()) {
+          return;
+        }
+        this.iotHubConnectionString = iotHubConnectionString;
+        this.deviceConnectionStringById.clear();
+        this.deviceConnectionStringById.set(
+          deviceItem.deviceId,
+          deviceItem.connectionString,
+        );
         await this.showWebview(
           hostName !== hostNamePersisted ||
-            deviceConnectionStrings !== deviceConnectionStringsPersisted,
+            deviceIds !== deviceIdsPersisted,
           hostName,
-          deviceConnectionStrings,
+          deviceIds,
         );
         this.telemetry(Constants.SimulatorLaunchEvent, true);
       } else {
         // Exit when no connection string found or the connection string is invalid.
-        if (!this.iotHubConnectionString) {
+        if (!iotHubConnectionString) {
           const errorMessage = "Failed to launch Send D2C Messages webview: No IoT Hub Connection String Found.";
           vscode.window.showErrorMessage(errorMessage);
           this.telemetry(Constants.SimulatorLaunchEvent, false, {
@@ -165,7 +188,7 @@ export class Simulator {
           return;
         }
         try {
-          const deviceList: vscode.TreeItem[] = await Utility.getDeviceList(this.iotHubConnectionString, Constants.ExtensionContext);
+          const deviceList: vscode.TreeItem[] = await Utility.getDeviceList(iotHubConnectionString, Constants.ExtensionContext);
           deviceList.map((item) => new DeviceNode(item as DeviceItem));
         } catch (err) {
           vscode.window.showErrorMessage("Failed to launch Send D2C Messages webview: " + err.message);
@@ -174,16 +197,20 @@ export class Simulator {
           });
           return;
         }
-        const hostName = ConnectionString.parse(this.iotHubConnectionString)
+        const hostName = ConnectionString.parse(iotHubConnectionString)
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
-        const deviceConnectionStringsPersisted = this.persistedInputs
-          .deviceConnectionStrings;
+        const deviceIdsPersisted = this.persistedInputs.deviceIds;
+        if (this.isProcessing()) {
+          return;
+        }
+        this.iotHubConnectionString = iotHubConnectionString;
+        this.deviceConnectionStringById.clear();
         await this.showWebview(
           hostName !== hostNamePersisted ||
-            deviceConnectionStringsPersisted.length !== 0,
+            deviceIdsPersisted.length !== 0,
           hostName,
-          deviceConnectionStrings,
+          deviceIds,
         );
         this.telemetry(Constants.SimulatorLaunchEvent, true);
       }
@@ -192,7 +219,7 @@ export class Simulator {
   }
 
   public async sendD2CMessage(
-    deviceConnectionStrings: string[],
+    deviceIds: string[],
     template: string,
     isTemplate: boolean,
     numbers: number,
@@ -200,16 +227,56 @@ export class Simulator {
   ) {
     if (!this.processing) {
       this.processing = true;
-      await this.sendD2CMessageFromMultipleDevicesRepeatedly(
-        deviceConnectionStrings,
-        template,
-        isTemplate,
-        numbers,
-        interval,
-      );
-      this.processing = false;
-      // The cancel token can only be re-initialized out of any send() or delay() functions.
-      this.cancelToken = false;
+      try {
+        const hasDuplicateDeviceIds = Array.isArray(deviceIds) &&
+          new Set(deviceIds).size !== deviceIds.length;
+        if (!Array.isArray(deviceIds) ||
+          deviceIds.length === 0 ||
+          deviceIds.length > MAX_DEVICES_PER_SEND ||
+          deviceIds.some((deviceId) => typeof deviceId !== "string") ||
+          hasDuplicateDeviceIds) {
+          this.output("Invalid Operation.");
+          return;
+        }
+        const iotHubConnectionString = this.iotHubConnectionString;
+        const deviceConnectionStrings: string[] = [];
+        for (const deviceId of deviceIds) {
+          let deviceConnectionString = this.deviceConnectionStringById.get(deviceId);
+          if (!deviceConnectionString) {
+            try {
+              deviceConnectionString = await Utility.getDeviceConnectionString(
+                iotHubConnectionString,
+                deviceId,
+              );
+            } catch (err) {
+              const message = `Failed to retrieve credentials for device '${deviceId}': ${err.message}`;
+              this.output(message);
+              vscode.window.showErrorMessage(message);
+              return;
+            }
+            if (iotHubConnectionString !== this.iotHubConnectionString) {
+              this.output("Device information is stale. Reopen the simulator and try again.");
+              return;
+            }
+            this.deviceConnectionStringById.set(deviceId, deviceConnectionString);
+          }
+          if (!deviceConnectionString) {
+            this.output("Device information is stale. Reopen the simulator and try again.");
+            return;
+          }
+          deviceConnectionStrings.push(deviceConnectionString);
+        }
+        await this.sendD2CMessageFromMultipleDevicesRepeatedly(
+          deviceConnectionStrings,
+          template,
+          isTemplate,
+          numbers,
+          interval,
+        );
+      } finally {
+        this.processing = false;
+        this.cancelToken = false;
+      }
     } else {
       vscode.window.showErrorMessage(
         "A previous sending D2C messages operation is in progress, please wait or cancel it.",
@@ -233,23 +300,21 @@ export class Simulator {
     this.persistedInputs.hostName = hostName;
   }
 
-  private setPreSelectedDeviceConnectionStrings(
-    deviceConnectionStrings: string[],
-  ) {
-    this.persistedInputs.deviceConnectionStrings = deviceConnectionStrings;
+  private setPreSelectedDeviceIds(deviceIds: string[]) {
+    this.persistedInputs.deviceIds = deviceIds;
   }
 
   private async showWebview(
     forceReload: boolean,
     hostName?: string,
-    deviceConnectionStrings?: string[],
+    deviceIds?: string[],
   ): Promise<void> {
     const simulatorwebview = SimulatorWebview.getInstance(this.context);
     if (hostName) {
       await this.setPreSelectedHostName(hostName);
     }
-    if (deviceConnectionStrings) {
-      await this.setPreSelectedDeviceConnectionStrings(deviceConnectionStrings);
+    if (deviceIds) {
+      await this.setPreSelectedDeviceIds(deviceIds);
     }
     await simulatorwebview.showWebview(forceReload);
     return;
@@ -339,8 +404,18 @@ export class Simulator {
   ) {
     const deviceCount = deviceConnectionStrings.length;
     const total = deviceCount * numbers;
-    if (total <= 0) {
-      this.output(`Invalid Operation.`);
+    if (deviceCount <= 0 ||
+      deviceCount > MAX_DEVICES_PER_SEND ||
+      !Number.isSafeInteger(numbers) ||
+      numbers <= 0 ||
+      numbers > MAX_MESSAGES_PER_DEVICE ||
+      !Number.isSafeInteger(total) ||
+      total > MAX_TOTAL_MESSAGES ||
+      !Number.isFinite(interval) ||
+      interval < 0) {
+      this.output(
+        `Invalid Operation. Send at most ${MAX_MESSAGES_PER_DEVICE} messages per device and ${MAX_TOTAL_MESSAGES} messages total.`,
+      );
       return;
     }
     const startTime = new Date();
