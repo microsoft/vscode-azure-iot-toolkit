@@ -150,16 +150,17 @@ export class Simulator {
       await this.delay(this.closeDuration);
       this.closeDuration = 0;
     } else {
-      this.iotHubConnectionString = await Utility.getConnectionString(
+      const iotHubConnectionString = await Utility.getConnectionString(
         Constants.IotHubConnectionStringKey,
         Constants.IotHubConnectionStringTitle,
         true,
       );
       if (deviceItem) {
-        const hostName = ConnectionString.parse(this.iotHubConnectionString)
+        const hostName = ConnectionString.parse(iotHubConnectionString)
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
         deviceIds.push(deviceItem.deviceId);
+        this.iotHubConnectionString = iotHubConnectionString;
         this.deviceConnectionStringById.clear();
         this.deviceConnectionStringById.set(
           deviceItem.deviceId,
@@ -175,7 +176,7 @@ export class Simulator {
         this.telemetry(Constants.SimulatorLaunchEvent, true);
       } else {
         // Exit when no connection string found or the connection string is invalid.
-        if (!this.iotHubConnectionString) {
+        if (!iotHubConnectionString) {
           const errorMessage = "Failed to launch Send D2C Messages webview: No IoT Hub Connection String Found.";
           vscode.window.showErrorMessage(errorMessage);
           this.telemetry(Constants.SimulatorLaunchEvent, false, {
@@ -184,7 +185,7 @@ export class Simulator {
           return;
         }
         try {
-          const deviceList: vscode.TreeItem[] = await Utility.getDeviceList(this.iotHubConnectionString, Constants.ExtensionContext);
+          const deviceList: vscode.TreeItem[] = await Utility.getDeviceList(iotHubConnectionString, Constants.ExtensionContext);
           deviceList.map((item) => new DeviceNode(item as DeviceItem));
         } catch (err) {
           vscode.window.showErrorMessage("Failed to launch Send D2C Messages webview: " + err.message);
@@ -193,10 +194,11 @@ export class Simulator {
           });
           return;
         }
-        const hostName = ConnectionString.parse(this.iotHubConnectionString)
+        const hostName = ConnectionString.parse(iotHubConnectionString)
           .HostName;
         const hostNamePersisted = this.persistedInputs.hostName;
         const deviceIdsPersisted = this.persistedInputs.deviceIds;
+        this.iotHubConnectionString = iotHubConnectionString;
         this.deviceConnectionStringById.clear();
         await this.showWebview(
           hostName !== hostNamePersisted ||

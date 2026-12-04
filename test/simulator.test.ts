@@ -99,6 +99,48 @@ suite("Simulator Tests", () => {
         }
     });
 
+    test("keeps the active hub when opening another hub fails", async () => {
+        const originalGetConnectionString = Utility.getConnectionString;
+        const originalGetDeviceList = Utility.getDeviceList;
+        const originalGetDeviceConnectionString = Utility.getDeviceConnectionString;
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        const originalSend = simulator.sendD2CMessageFromMultipleDevicesRepeatedly;
+        const originalTelemetry = simulator.telemetry;
+        let lookupConnectionString: string;
+
+        try {
+            simulator.iotHubConnectionString = "HostName=hub-a.azure-devices.net";
+            (Utility as any).getConnectionString = async () => "HostName=hub-b.azure-devices.net";
+            (Utility as any).getDeviceList = async () => {
+                throw new Error("Failed to open Hub B.");
+            };
+            (Utility as any).getDeviceConnectionString = async (connectionString: string) => {
+                lookupConnectionString = connectionString;
+                return "hub-a-device-connection-string";
+            };
+            simulator.deviceConnectionStringById.clear();
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = async () => undefined;
+            simulator.telemetry = async () => undefined;
+
+            await simulator.launch(undefined);
+            await simulator.sendD2CMessage(["device-a"], "test", false, 1, 0);
+
+            assert.strictEqual(
+                lookupConnectionString,
+                "HostName=hub-a.azure-devices.net",
+            );
+        } finally {
+            (Utility as any).getConnectionString = originalGetConnectionString;
+            (Utility as any).getDeviceList = originalGetDeviceList;
+            (Utility as any).getDeviceConnectionString = originalGetDeviceConnectionString;
+            simulator.deviceConnectionStringById.clear();
+            simulator.iotHubConnectionString = originalConnectionString;
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
+            simulator.telemetry = originalTelemetry;
+        }
+    });
+
     test("requires the simulator request token", async () => {
         const server = new LocalServer({} as any);
         await server.startServer();
