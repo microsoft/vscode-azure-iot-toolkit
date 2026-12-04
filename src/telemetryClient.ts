@@ -71,7 +71,7 @@ export class TelemetryClient {
 
     private static isInternalUser(): boolean {
         const userDomain = process.env.USERDNSDOMAIN ? process.env.USERDNSDOMAIN.toLowerCase() : "";
-        return userDomain.endsWith("microsoft.com");
+        return userDomain === "microsoft.com" || userDomain.endsWith(".microsoft.com");
     }
 
     private static hasErrorProperties(properties: { [key: string]: string; }, errorProperties: string[]): boolean {

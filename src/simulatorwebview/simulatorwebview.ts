@@ -56,7 +56,8 @@ export class SimulatorWebview {
             let html = fs.readFileSync(this.context.asAbsolutePath(path.join("resources", "simulator", "index.html")), "utf8");
             html = html
                 .replace(/{{root}}/g, this.panel.webview.asWebviewUri(vscode.Uri.file(this.context.asAbsolutePath("."))).toString())
-                .replace(/{{endpoint}}/g, this.localServer.getServerUri());
+                .replace(/{{endpoint}}/g, this.localServer.getServerUri())
+                .replace(/{{authToken}}/g, this.localServer.getAuthToken());
             this.panel.webview.html = html;
             this.panel.onDidDispose(() => {
                 SimulatorWebview.simulator.telemetry(Constants.SimulatorCloseEvent, true, {

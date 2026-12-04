@@ -7,6 +7,9 @@ on:
     branches: [master, 'release/**']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
