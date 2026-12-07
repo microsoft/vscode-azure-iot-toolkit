@@ -33,6 +33,20 @@ stages:
             inputs:
               version: $(nodeVersion)
 
+          - ${{ if eq(parameters.mode, 'Dry run') }}:
+              - task: AzureCLI@2
+                displayName: 'Get Marketplace identity profile (temporary)'
+                inputs:
+                  azureSubscription: vscode-iot-toolkit-marketplace-release
+                  scriptType: bash
+                  scriptLocation: inlineScript
+                  visibleAzLogin: false
+                  inlineScript: |
+                    az rest \
+                      --uri https://app.vssps.visualstudio.com/_apis/profile/profiles/me \
+                      --resource 499b84ac-1321-427f-aa17-267ca6975798 \
+                      --output json
+
           - script: node --test test/releasePipeline.test.js
             displayName: 'Check release mode and tag rules'
 
@@ -153,6 +167,15 @@ stages:
                 exit 1
               fi
 
+              if [[ "$MODE" != "Dry run" ]]; then
+                node node_modules/@vscode/vsce/vsce generate-manifest \
+                    --packagePath "$CANDIDATE_DIRECTORY/$VSIX_FILE_NAME" \
+                    --out "$CANDIDATE_DIRECTORY/extension.manifest"
+                cp \
+                  "$CANDIDATE_DIRECTORY/extension.manifest" \
+                  "$CANDIDATE_DIRECTORY/extension.signature.p7s"
+              fi
+
               node "$(Pipeline.Workspace)/release-source/releasePipeline.js" create-candidate \
                 --source-metadata "$SOURCE_METADATA" \
                 --candidate-directory "$CANDIDATE_DIRECTORY"
@@ -162,6 +185,17 @@ stages:
                 "$CANDIDATE_DIRECTORY/releasePipeline.js"
             displayName: 'Package release candidate'
             workingDirectory: $(extensionSourceDirectory)
+            env:
+              MODE: ${{ parameters.mode }}
+
+          - ${{ if ne(parameters.mode, 'Dry run') }}:
+              - task: onebranch.pipeline.signing@1
+                displayName: 'Sign extension manifest'
+                inputs:
+                  command: sign
+                  cp_code: CP-401405-VSCodePublisherSign
+                  files_to_sign: '**/extension.signature.p7s'
+                  search_root: $(Build.ArtifactStagingDirectory)/release-candidate
 
           - ${{ if ne(parameters.mode, 'Dry run') }}:
               - script: >-
@@ -257,7 +291,24 @@ stages:
                   inlineScript: |
                     set -euo pipefail
 
-                    publish_arguments=(publish --azure-credential --packagePath "$VSIX_PATH")
+                    verification_log="$(Agent.TempDirectory)/publisher-signature-verification.log"
+                    node "$VSCE_PATH" verify-signature \
+                      --packagePath "$VSIX_PATH" \
+                      --manifestPath "$MANIFEST_PATH" \
+                      --signaturePath "$SIGNATURE_PATH" \
+                      2>&1 | tee "$verification_log"
+                    if ! grep -Fq 'Primary signature type: publisher primary signature' "$verification_log"; then
+                      echo "VSIX publisher signature verification did not report a publisher primary signature." >&2
+                      exit 1
+                    fi
+
+                    publish_arguments=(
+                      publish
+                      --azure-credential
+                      --packagePath "$VSIX_PATH"
+                      --manifestPath "$MANIFEST_PATH"
+                      --signaturePath "$SIGNATURE_PATH"
+                    )
                     if [[ "$MODE" == "Preview" ]]; then
                       publish_arguments+=(--pre-release)
                     fi
@@ -265,6 +316,8 @@ stages:
                     node "$VSCE_PATH" "${publish_arguments[@]}"
                 env:
                   VSIX_PATH: $(verify.vsixPath)
+                  MANIFEST_PATH: $(Pipeline.Workspace)/release-candidate/extension.manifest
+                  SIGNATURE_PATH: $(Pipeline.Workspace)/release-candidate/extension.signature.p7s
                   MODE: ${{ parameters.mode }}
                   VSCE_PATH: $(Pipeline.Workspace)/release-tooling/node_modules/@vscode/vsce/vsce
 
