@@ -1,4 +1,4 @@
-## 2.18.0 (Unreleased)
+## 2.18.0 (2026-12-07)
 ### Changed
 * Modernized Azure authentication, dependencies, the frontend, and build/release tooling; the minimum supported VS Code version is now 1.105.0.
 * Added a command to clear stored IoT Hub connection strings and a configurable device query page size.
