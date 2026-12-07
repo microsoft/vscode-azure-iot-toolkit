@@ -283,7 +283,7 @@ stages:
                       --manifestPath "$MANIFEST_PATH" \
                       --signaturePath "$SIGNATURE_PATH" \
                       2>&1 | tee "$verification_log"
-                    if ! grep -Fq 'Primary signature type: publisher primary signature' "$verification_log"; then
+                    if ! grep -Eq 'Primary signature type:[[:space:]]+publisher primary signature' "$verification_log"; then
                       echo "VSIX publisher signature verification did not report a publisher primary signature." >&2
                       exit 1
                     fi
