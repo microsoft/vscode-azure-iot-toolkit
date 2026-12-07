@@ -33,20 +33,6 @@ stages:
             inputs:
               version: $(nodeVersion)
 
-          - ${{ if eq(parameters.mode, 'Dry run') }}:
-              - task: AzureCLI@2
-                displayName: 'Get Marketplace identity profile (temporary)'
-                inputs:
-                  azureSubscription: vscode-iot-toolkit-marketplace-release
-                  scriptType: bash
-                  scriptLocation: inlineScript
-                  visibleAzLogin: false
-                  inlineScript: |
-                    az rest \
-                      --uri https://app.vssps.visualstudio.com/_apis/profile/profiles/me \
-                      --resource 499b84ac-1321-427f-aa17-267ca6975798 \
-                      --output json
-
           - script: node --test test/releasePipeline.test.js
             displayName: 'Check release mode and tag rules'
 
