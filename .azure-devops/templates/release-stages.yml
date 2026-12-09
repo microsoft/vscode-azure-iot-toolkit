@@ -175,13 +175,33 @@ stages:
               MODE: ${{ parameters.mode }}
 
           - ${{ if ne(parameters.mode, 'Dry run') }}:
-              - task: onebranch.pipeline.signing@1
+              - task: EsrpCodeSigning@6
                 displayName: 'Sign extension manifest'
                 inputs:
-                  command: sign
-                  cp_code: CP-401405-VSCodePublisherSign
-                  files_to_sign: '**/extension.signature.p7s'
-                  search_root: $(Build.ArtifactStagingDirectory)/release-candidate
+                  ConnectedServiceName: 'vscode-iot-toolkit-esrp-signing'
+                  UseMSIAuthentication: true
+                  AppRegistrationClientId: 'a4a76fcc-1daa-4319-afa2-5ed890061186'
+                  AppRegistrationTenantId: '33e01921-4d64-4f8c-a055-5bdaffd5e33d'
+                  EsrpClientId: 'cc763d8f-8989-4eed-a0d5-a4c312e54881'
+                  AuthAKVName: 'iotupx-vscode-esrp-kv'
+                  AuthSignCertName: 'iotupx-vscode-esrp-request-signing'
+                  FolderPath: $(Build.ArtifactStagingDirectory)/release-candidate
+                  Pattern: extension.signature.p7s
+                  signConfigType: inlineSignParams
+                  inlineOperation: |
+                    [
+                      {
+                        "keyCode": "CP-401405",
+                        "operationSetCode": "VSCodePublisherSign",
+                        "parameters": [],
+                        "toolName": "sign",
+                        "toolVersion": "1.0"
+                      }
+                    ]
+                  SessionTimeout: 90
+                  MaxConcurrency: 25
+                  MaxRetryAttempts: 5
+                  PendingAnalysisWaitTimeoutMinutes: 5
 
           - ${{ if ne(parameters.mode, 'Dry run') }}:
               - script: >-
