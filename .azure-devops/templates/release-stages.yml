@@ -153,14 +153,12 @@ stages:
                 exit 1
               fi
 
-              if [[ "$MODE" != "Dry run" ]]; then
-                node node_modules/@vscode/vsce/vsce generate-manifest \
-                    --packagePath "$CANDIDATE_DIRECTORY/$VSIX_FILE_NAME" \
-                    --out "$CANDIDATE_DIRECTORY/extension.manifest"
-                cp \
-                  "$CANDIDATE_DIRECTORY/extension.manifest" \
-                  "$CANDIDATE_DIRECTORY/extension.signature.p7s"
-              fi
+              node node_modules/@vscode/vsce/vsce generate-manifest \
+                  --packagePath "$CANDIDATE_DIRECTORY/$VSIX_FILE_NAME" \
+                  --out "$CANDIDATE_DIRECTORY/extension.manifest"
+              cp \
+                "$CANDIDATE_DIRECTORY/extension.manifest" \
+                "$CANDIDATE_DIRECTORY/extension.signature.p7s"
 
               node "$(Pipeline.Workspace)/release-source/releasePipeline.js" create-candidate \
                 --source-metadata "$SOURCE_METADATA" \
@@ -174,34 +172,54 @@ stages:
             env:
               MODE: ${{ parameters.mode }}
 
-          - ${{ if ne(parameters.mode, 'Dry run') }}:
-              - task: EsrpCodeSigning@6
-                displayName: 'Sign extension manifest'
-                inputs:
-                  ConnectedServiceName: 'vscode-iot-toolkit-esrp-signing'
-                  UseMSIAuthentication: true
-                  AppRegistrationClientId: 'a4a76fcc-1daa-4319-afa2-5ed890061186'
-                  AppRegistrationTenantId: '33e01921-4d64-4f8c-a055-5bdaffd5e33d'
-                  EsrpClientId: 'cc763d8f-8989-4eed-a0d5-a4c312e54881'
-                  AuthAKVName: 'iotupx-vscode-esrp-kv'
-                  AuthSignCertName: 'iotupx-vscode-esrp-request-signing'
-                  FolderPath: $(Build.ArtifactStagingDirectory)/release-candidate
-                  Pattern: extension.signature.p7s
-                  signConfigType: inlineSignParams
-                  inlineOperation: |
-                    [
-                      {
-                        "keyCode": "CP-401405",
-                        "operationSetCode": "VSCodePublisherSign",
-                        "parameters": [],
-                        "toolName": "sign",
-                        "toolVersion": "1.0"
-                      }
-                    ]
-                  SessionTimeout: 90
-                  MaxConcurrency: 25
-                  MaxRetryAttempts: 5
-                  PendingAnalysisWaitTimeoutMinutes: 5
+          - task: EsrpCodeSigning@6
+            displayName: 'Sign extension manifest'
+            inputs:
+              ConnectedServiceName: 'vscode-iot-toolkit-esrp-signing'
+              UseMSIAuthentication: true
+              AppRegistrationClientId: 'a4a76fcc-1daa-4319-afa2-5ed890061186'
+              AppRegistrationTenantId: '33e01921-4d64-4f8c-a055-5bdaffd5e33d'
+              EsrpClientId: 'cc763d8f-8989-4eed-a0d5-a4c312e54881'
+              AuthAKVName: 'iotupx-vscode-esrp-kv'
+              AuthSignCertName: 'iotupx-vscode-esrp-request-signing'
+              FolderPath: $(Build.ArtifactStagingDirectory)/release-candidate
+              Pattern: extension.signature.p7s
+              signConfigType: inlineSignParams
+              inlineOperation: |
+                [
+                  {
+                    "keyCode": "CP-401405",
+                    "operationSetCode": "VSCodePublisherSign",
+                    "parameters": [],
+                    "toolName": "sign",
+                    "toolVersion": "1.0"
+                  }
+                ]
+              SessionTimeout: 90
+              MaxConcurrency: 25
+              MaxRetryAttempts: 5
+              PendingAnalysisWaitTimeoutMinutes: 5
+
+          - ${{ if eq(parameters.mode, 'Dry run') }}:
+              - bash: |
+                  set -euo pipefail
+
+                  CANDIDATE_DIRECTORY="$(Build.ArtifactStagingDirectory)/release-candidate"
+                  SOURCE_METADATA="$(Pipeline.Workspace)/release-source/source-metadata.json"
+                  VSIX_FILE_NAME="$(node -p "require(process.argv[1]).vsixFileName" "$SOURCE_METADATA")"
+                  verification_log="$(Agent.TempDirectory)/publisher-signature-verification.log"
+
+                  node node_modules/@vscode/vsce/vsce verify-signature \
+                    --packagePath "$CANDIDATE_DIRECTORY/$VSIX_FILE_NAME" \
+                    --manifestPath "$CANDIDATE_DIRECTORY/extension.manifest" \
+                    --signaturePath "$CANDIDATE_DIRECTORY/extension.signature.p7s" \
+                    2>&1 | tee "$verification_log"
+                  if ! grep -Eq 'Primary signature type:[[:space:]]+publisher primary signature' "$verification_log"; then
+                    echo "VSIX publisher signature verification did not report a publisher primary signature." >&2
+                    exit 1
+                  fi
+                displayName: 'Verify ESRP publisher signature'
+                workingDirectory: $(extensionSourceDirectory)
 
           - ${{ if ne(parameters.mode, 'Dry run') }}:
               - script: >-
