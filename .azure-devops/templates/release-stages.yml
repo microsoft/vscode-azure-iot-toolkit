@@ -297,6 +297,10 @@ stages:
                   inlineScript: |
                     set -euo pipefail
 
+                    signer="$(Pipeline.Workspace)/release-tooling/node_modules/@vscode/vsce-sign/bin/vsce-sign"
+                    chmod 0755 "$signer"
+                    test -x "$signer"
+
                     verification_log="$(Agent.TempDirectory)/publisher-signature-verification.log"
                     node "$VSCE_PATH" verify-signature \
                       --packagePath "$VSIX_PATH" \
