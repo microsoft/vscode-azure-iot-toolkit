@@ -3,6 +3,14 @@ import ViewUIPlus from 'view-ui-plus';
 import 'view-ui-plus/dist/styles/viewuiplus.css';
 import axios from 'axios';
 
+const MAX_DEVICES_PER_SEND = 100;
+const MAX_MESSAGES_PER_DEVICE = 1000;
+const MAX_TOTAL_MESSAGES = 10000;
+const appElement = document.getElementById("app");
+const endpoint = appElement.getAttribute("data-endpoint");
+const authToken = appElement.getAttribute("data-auth-token");
+axios.defaults.headers.common["X-IoT-Simulator-Token"] = authToken;
+
 let vscode;
 try {
   vscode = acquireVsCodeApi();
@@ -64,25 +72,51 @@ const app = createApp({
   data() {
     const numberValidator = (rule, value, callback) => {
       if (value === "") {
-        callback(new Error("Required"));
-      } else {
-        const s = value.toString();
-        for (let i = 0; i < s.length; i++) {
-          if (s.charAt(i) < "0" || s.charAt(i) > "9") {
-            callback(
-              new Error("You cannot enter any character other than 0-9.")
-            );
-          }
-        }
-        const v = parseFloat(s);
-        if (v > 0) {
-          callback();
-        } else {
-          callback(
-            new Error("Don't you think this should be a positive integer?")
-          );
-        }
+        return callback(new Error("Required"));
       }
+      const stringValue = value.toString();
+      const containsOnlyDigits = /^[0-9]+$/.test(stringValue);
+      if (!containsOnlyDigits) {
+        return callback(
+          new Error("You cannot enter any character other than 0-9.")
+        );
+      }
+      const numericValue = Number(stringValue);
+      if (!Number.isSafeInteger(numericValue) || numericValue <= 0) {
+        return callback(
+          new Error("Don't you think this should be a positive integer?")
+        );
+      }
+      if (rule.field === "numbers" && numericValue > MAX_MESSAGES_PER_DEVICE) {
+        return callback(
+          new Error(`Up to ${MAX_MESSAGES_PER_DEVICE} messages per device are allowed.`)
+        );
+      }
+      if (rule.field === "numbers" &&
+        this.formItem.deviceIds.length * numericValue > MAX_TOTAL_MESSAGES) {
+        return callback(
+          new Error(`Send at most ${MAX_TOTAL_MESSAGES} messages total.`)
+        );
+      }
+      callback();
+    };
+    const deviceIdsValidator = (rule, value, callback) => {
+      if (!Array.isArray(value)) {
+        return callback();
+      }
+      if (value.length > MAX_DEVICES_PER_SEND) {
+        return callback(
+          new Error(`Choose at most ${MAX_DEVICES_PER_SEND} devices.`)
+        );
+      }
+      const messagesPerDevice = Number(this.formItem.numbers);
+      if (Number.isSafeInteger(messagesPerDevice) &&
+        value.length * messagesPerDevice > MAX_TOTAL_MESSAGES) {
+        return callback(
+          new Error(`Send at most ${MAX_TOTAL_MESSAGES} messages total.`)
+        );
+      }
+      callback();
     };
     const messageParseValidator = async (rule, value, callback) => {
       if (value === "") {
@@ -119,8 +153,9 @@ const app = createApp({
         dummyJsonArea: "",
         generatedMessage: ""
       },
-      endpoint: document.getElementById("app").getAttribute("data-endpoint"),
+      endpoint,
       cancelRequested: false,
+      sendRequested: false,
       ruleValidation: {
         numbers: [
           { required: true, message: 'Required', trigger: "blur" },
@@ -143,7 +178,8 @@ const app = createApp({
             min: 1,
             message: "Choose at least one device",
             trigger: "change"
-          }
+          },
+          { validator: deviceIdsValidator, trigger: "change" }
         ]
       },
       messageInputAreaTab: "Write",
@@ -225,42 +261,50 @@ const app = createApp({
       this.resetFilter(true);
     },
     async send() {
+      if (this.sendRequested) {
+        return;
+      }
+      this.sendRequested = true;
       this.$refs["formItem"].validate(async valid => {
-        if (valid) {
-          let intervalInMilliSecond = Number(this.formItem.interval);
-          switch (this.intervalUnit) {
-            case "minute":
-              intervalInMilliSecond *= 60000;
-              break;
-            case "second":
-              intervalInMilliSecond *= 1000;
-              break;
-            case "millisecond":
-              intervalInMilliSecond *= 1;
-              break;
+        try {
+          if (valid) {
+            let intervalInMilliSecond = Number(this.formItem.interval);
+            switch (this.intervalUnit) {
+              case "minute":
+                intervalInMilliSecond *= 60000;
+                break;
+              case "second":
+                intervalInMilliSecond *= 1000;
+                break;
+              case "millisecond":
+                intervalInMilliSecond *= 1;
+                break;
+            }
+            const data = {
+              deviceIds: this.formItem.deviceIds,
+              message: this.formItem.message,
+              numbers: this.formItem.numbers,
+              interval: intervalInMilliSecond,
+              messageType: this.messageType,
+              messageBodyType: this.messageBodyType
+            };
+            this.cancelRequested = false;
+            await axios.post(`${this.endpoint}/api/telemetry`, {
+              status: "Succeeded",
+              devices: data.deviceIds.length,
+              numbers: data.numbers,
+              interval: data.interval,
+              messageBodyType: data.messageBodyType,
+            });
+            await axios.post(`${this.endpoint}/api/send`, data);
+          } else {
+            await axios.post(`${this.endpoint}/api/telemetry`, {
+              status: "Failed",
+              reason: "Validation Failure"
+            });
           }
-          const data = {
-            deviceIds: this.formItem.deviceIds,
-            message: this.formItem.message,
-            numbers: this.formItem.numbers,
-            interval: intervalInMilliSecond,
-            messageType: this.messageType,
-            messageBodyType: this.messageBodyType
-          };
-          this.cancelRequested = false;
-          await axios.post(`${this.endpoint}/api/telemetry`, {
-            status: "Succeeded",
-            devices: data.deviceIds.length,
-            numbers: data.numbers,
-            interval: data.interval,
-            messageBodyType: data.messageBodyType,
-          });
-          await axios.post(`${this.endpoint}/api/send`, data);
-        } else {
-          await axios.post(`${this.endpoint}/api/telemetry`, {
-            status: "Failed",
-            reason: "Validation Failure"
-          });
+        } finally {
+          this.sendRequested = false;
         }
       });
     },

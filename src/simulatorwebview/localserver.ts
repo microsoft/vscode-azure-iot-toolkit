@@ -1,4 +1,5 @@
 import * as bodyParser from "body-parser";
+import { randomBytes, timingSafeEqual } from "crypto";
 import express from "express";
 import * as http from "http";
 import { AddressInfo } from "net";
@@ -9,10 +10,13 @@ import { DeviceItem } from "../Model/DeviceItem";
 import { SendStatus } from "../sendStatus";
 import { Simulator } from "../simulator";
 
+const simulatorAuthHeader = "X-IoT-Simulator-Token";
+
 export class LocalServer {
   private app: express.Express;
   private server: http.Server;
   private serverPort = 0;
+  private authToken = "";
   private router: express.Router;
   private readonly context: vscode.ExtensionContext;
   private _simulator: Simulator;
@@ -28,6 +32,7 @@ export class LocalServer {
   }
 
   public startServer(): Promise<void> {
+    this.authToken = randomBytes(32).toString("hex");
     return new Promise<void>((resolve, reject) => {
       this.server.once("error", reject);
       this.server.listen(0, "127.0.0.1", () => {
@@ -46,6 +51,10 @@ export class LocalServer {
 
   public getServerUri(): string {
     return `http://127.0.0.1:${this.serverPort}`;
+  }
+
+  public getAuthToken(): string {
+    return this.authToken;
   }
 
   public setPreSelectedDevice(deviceItem: DeviceItem) {
@@ -98,6 +107,7 @@ export class LocalServer {
       }
       if (origin) {
         res.setHeader("Access-Control-Allow-Origin", origin);
+        res.vary("Origin");
       }
       res.setHeader(
         "Access-Control-Allow-Methods",
@@ -105,14 +115,17 @@ export class LocalServer {
       );
       res.setHeader(
         "Access-Control-Allow-Headers",
-        "Origin, X-Requested-With, Content-Type, Accept, Authorization",
+        `Origin, X-Requested-With, Content-Type, Accept, Authorization, ${simulatorAuthHeader}`,
       );
-      res.setHeader("Access-Control-Allow-Credentials", "true");
       if (req.method === "OPTIONS") {
         res.end();
-      } else {
-        next();
+        return;
       }
+      if (!this.isAuthorized(req.get(simulatorAuthHeader))) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+      next();
     });
     this.app.use(bodyParser.json());
     this.app.use(bodyParser.urlencoded({ extended: false }));
@@ -128,6 +141,16 @@ export class LocalServer {
         res.status(404).json({ error: "I don't have that" });
       }
     });
+  }
+
+  private isAuthorized(token: string): boolean {
+    if (!token || !this.authToken) {
+      return false;
+    }
+    const expectedToken = Buffer.from(this.authToken);
+    const providedToken = Buffer.from(token);
+    return expectedToken.length === providedToken.length &&
+      timingSafeEqual(expectedToken, providedToken);
   }
 
   private async cancel(
@@ -236,6 +259,7 @@ export class LocalServer {
       next(err);
     }
   }
+
   // Let send() own the shared response and error propagation.
   private async sendD2C(req: express.Request) {
     const data = req.body;

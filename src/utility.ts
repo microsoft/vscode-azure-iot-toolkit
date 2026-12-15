@@ -335,7 +335,14 @@ export class Utility {
     public static async getDeviceConnectionString(iotHubConnectionString: string, deviceId: string): Promise<string> {
         const registry = Registry.fromConnectionString(iotHubConnectionString);
         const identity = (await registry.get(deviceId)).responseBody;
-        return Utility.buildDeviceConnectionString(Utility.getHostName(iotHubConnectionString), identity);
+        const deviceConnectionString = Utility.buildDeviceConnectionString(
+            Utility.getHostName(iotHubConnectionString),
+            identity,
+        );
+        if (!deviceConnectionString) {
+            throw new Error(`Device '${deviceId}' does not have supported authentication credentials.`);
+        }
+        return deviceConnectionString;
     }
 
     public static async getNoneEdgeDeviceIdList(iotHubConnectionString: string): Promise<string[]> {

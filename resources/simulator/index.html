@@ -17,7 +17,7 @@
 </head>
 
 <body>
-    <div id="app" data-endpoint="{{endpoint}}" v-cloak>
+    <div id="app" data-endpoint="{{endpoint}}" data-auth-token="{{authToken}}" v-cloak>
         <Row>
             <i-col span="24" style="max-width: 800px; min-width: 400px;">
                 <Card :dis-hover="true" :bordered="false">
@@ -116,8 +116,9 @@
                             </Row>
                         </form-item>
                         <form-item>
-                            <i-button :disabled="status.isProcessing" type="primary" @click="send()">
-                                Send
+                            <i-button :disabled="status.isProcessing || sendRequested || !formItem.deviceIds || formItem.deviceIds.length === 0"
+                                type="primary" @click="send()">
+                                {{sendRequested ? "Preparing..." : "Send"}}
                             </i-button>
                         </form-item>
                     </i-form>
@@ -138,7 +139,7 @@
 					<b>{{status.numberOfFailedMessage}}</b> message(s) are failed.
 				</p>
                 <i-progress status="active"
-                    :percent="Math.round((status.numberOfSuccessfulMessage + status.numberOfFailedMessage) / status.numberOfTotalMessage * 100)">
+				    :percent="status.numberOfTotalMessage > 0 ? Math.round((status.numberOfSuccessfulMessage + status.numberOfFailedMessage) / status.numberOfTotalMessage * 100) : 0">
                 </i-progress>
             </div>
             <template #footer>
