@@ -57,6 +57,8 @@ export async function createMessageRoute(
     const condition = await promptCondition(DEFAULT_CONDITION);
     const isEnabled = await pickEnabled(true);
 
+    await warnAboutFallbackDelivery(source, endpointName, isEnabled);
+
     const route: RouteProperties = { name, source, endpointNames, condition, isEnabled };
 
     await updateHubRouting(selected, `Creating route '${name}'...`, (routing) => {
@@ -162,6 +164,20 @@ export async function offerRouteForEndpoint(
 function ensureRoutes(routing: RoutingProperties): RouteProperties[] {
     routing.routes = routing.routes ?? [];
     return routing.routes;
+}
+
+async function warnAboutFallbackDelivery(source: string, endpointName: string, isEnabled: boolean): Promise<void> {
+    if (!isEnabled ||
+        source !== KnownRoutingSource.DeviceMessages ||
+        equalsIgnoreCase(endpointName, BUILT_IN_ENDPOINT_NAME)) {
+        return;
+    }
+
+    await confirmDestructiveAction(
+        "Create this telemetry route?",
+        "Create Route",
+        "Messages matching this enabled route will no longer be delivered to the built-in 'events' endpoint by fallback routing.",
+    );
 }
 
 function validateRouteName(value: string, existing: RouteProperties[]): string | undefined {

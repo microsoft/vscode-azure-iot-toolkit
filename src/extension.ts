@@ -67,8 +67,11 @@ export function activate(context: vscode.ExtensionContext) {
             if (!session) {
                 return;
             }
-        } catch {
-            return; // User dismissed or cancelled the sign-in prompt
+        } catch (error) {
+            if (error instanceof vscode.CancellationError) {
+                return;
+            }
+            throw error;
         }
         await refreshAllTreeViews();
     }));

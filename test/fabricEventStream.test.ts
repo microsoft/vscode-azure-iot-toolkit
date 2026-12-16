@@ -6,6 +6,7 @@ import {
     buildEndpointIdentity,
     getEventStreamEndpoints,
     SYSTEM_ASSIGNED_IDENTITY,
+    validateEndpointIdentity,
     validateEndpointName,
     validateEndpointUri,
     validateGuid,
@@ -22,6 +23,15 @@ suite("Fabric Event Stream Tests", () => {
         const resourceId = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg"
             + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/my-identity";
         assert.deepStrictEqual(buildEndpointIdentity(resourceId), { userAssignedIdentity: resourceId });
+    });
+
+    test("should validate endpoint identities before collecting endpoint details", () => {
+        const resourceId = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg"
+            + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/my-identity";
+        assert.strictEqual(validateEndpointIdentity(SYSTEM_ASSIGNED_IDENTITY), undefined);
+        assert.strictEqual(validateEndpointIdentity(resourceId), undefined);
+        assert.ok(validateEndpointIdentity("system"));
+        assert.ok(validateEndpointIdentity("00000000-0000-0000-0000-000000000000"));
     });
 
     test("should validate endpoint names against the service rules", () => {

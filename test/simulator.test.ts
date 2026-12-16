@@ -73,6 +73,45 @@ suite("Simulator Tests", () => {
         }
     });
 
+    test("preserves the send result when device client cleanup fails", async () => {
+        const mqtt = require("azure-iot-device-mqtt");
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalClientFromConnectionString = mqtt.clientFromConnectionString;
+        const originalOutput = simulator.output;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        const originalProcessing = simulator.processing;
+        const originalCancelToken = simulator.cancelToken;
+        const output: string[] = [];
+        const connectionString = "HostName=test.azure-devices.net;DeviceId=device-a;SharedAccessKey=a2V5";
+
+        try {
+            mqtt.clientFromConnectionString = () => ({
+                sendEvent: (_message, callback) => callback(undefined),
+                close: async () => {
+                    throw new Error("close failed");
+                },
+            });
+            simulator.output = (message: string) => output.push(message);
+            simulator.iotHubConnectionString = "HostName=test.azure-devices.net";
+            simulator.processing = false;
+            simulator.cancelToken = false;
+            simulator.deviceConnectionStringById.clear();
+            simulator.deviceConnectionStringById.set("device-a", connectionString);
+
+            await simulator.sendD2CMessage(["device-a"], "test", false, 1, 0);
+
+            assert.ok(output.includes("Failed to close device client: close failed"));
+            assert.ok(output.includes("1 succeeded, and 0 failed."));
+        } finally {
+            mqtt.clientFromConnectionString = originalClientFromConnectionString;
+            simulator.output = originalOutput;
+            simulator.iotHubConnectionString = originalConnectionString;
+            simulator.processing = originalProcessing;
+            simulator.cancelToken = originalCancelToken;
+            simulator.deviceConnectionStringById.clear();
+        }
+    });
+
     test("does not start sending after cancellation during device lookup", async () => {
         const simulator = Simulator.getInstance({} as any) as any;
         const originalGetDeviceConnectionString = Utility.getDeviceConnectionString;

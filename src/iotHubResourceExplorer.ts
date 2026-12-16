@@ -293,9 +293,8 @@ export class IoTHubResourceExplorer extends BaseExplorer {
             subscriptionId, iotHubDescription);
         await this.updateIoTHubEventHubConnectionString(eventHubConnectionString);
         await this.updateIoTHubConnectionString(iotHubConnectionString);
-        vscode.commands.executeCommand("azure-iot-toolkit.refresh");
-
         await Utility.storeIoTHubInfo(subscriptionId, iotHubDescription);
+        vscode.commands.executeCommand("azure-iot-toolkit.refresh");
         return iotHubConnectionString;
     }
     private async updateIoTHubEventHubConnectionString(eventHubConnectionString: string) {

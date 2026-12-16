@@ -497,7 +497,13 @@ export class Simulator {
         await this.delay(500);
       }
     } finally {
-      await Promise.all(clients.map((client) => client.close()));
+      await Promise.all(clients.map(async (client) => {
+        try {
+          await client.close();
+        } catch (error) {
+          this.output(`Failed to close device client: ${error?.message ?? String(error)}`);
+        }
+      }));
     }
     this.output(
       `${await this.totalStatus.getSucceed()} succeeded, and ${await this.totalStatus.getFailed()} failed.`,

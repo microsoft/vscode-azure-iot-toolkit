@@ -31,6 +31,8 @@ export const SYSTEM_ASSIGNED_IDENTITY = "[system]";
 const RESERVED_ENDPOINT_NAMES = ["events", "fileNotifications", "$default"];
 
 const IDENTITY_REQUIRED_MSG = `Enter '${SYSTEM_ASSIGNED_IDENTITY}' or a user-assigned identity resource ID.`;
+const USER_ASSIGNED_IDENTITY_ID_REGEX =
+    /^\/subscriptions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/resourceGroups\/[^/]+\/providers\/Microsoft\.ManagedIdentity\/userAssignedIdentities\/[^/]+$/i;
 
 export interface ICreatedFabricEventStreamEndpoint {
     endpointName: string;
@@ -66,6 +68,7 @@ export async function createFabricEventStreamEndpoint(
         placeHolder: SYSTEM_ASSIGNED_IDENTITY,
         value: SYSTEM_ASSIGNED_IDENTITY,
         requiredMessage: IDENTITY_REQUIRED_MSG,
+        validateInput: validateEndpointIdentity,
     });
 
     const endpointUri = await promptRequired({
@@ -156,6 +159,13 @@ export async function updateFabricEventStreamEndpoint(
 
 export function buildEndpointIdentity(identity: string): RoutingEventStreamProperties["identity"] {
     return identity === SYSTEM_ASSIGNED_IDENTITY ? undefined : { userAssignedIdentity: identity };
+}
+
+export function validateEndpointIdentity(value: string): string | undefined {
+    if (value === SYSTEM_ASSIGNED_IDENTITY || USER_ASSIGNED_IDENTITY_ID_REGEX.test(value)) {
+        return undefined;
+    }
+    return IDENTITY_REQUIRED_MSG;
 }
 
 export function validateEndpointName(value: string, existingNames: string[]): string | undefined {
