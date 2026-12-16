@@ -72,4 +72,73 @@ suite("Message Route Tests", () => {
             (vscode.window as any).showInformationMessage = originalShowInformationMessage;
         }
     });
+
+    test("warns before enabling a custom telemetry route", async () => {
+        const route = {
+            name: "route-a",
+            source: KnownRoutingSource.DeviceMessages,
+            endpointNames: ["custom-endpoint"],
+            condition: "true",
+            isEnabled: false,
+        };
+        const selectedHub = {
+            hubName: "hub-a",
+            hub: {
+                properties: {
+                    routing: {
+                        endpoints: {
+                            eventHubs: [{ name: "custom-endpoint" }],
+                        },
+                        routes: [route],
+                    },
+                },
+            },
+        } as any;
+        const originalGetSelectedHub = hubRouting.getSelectedHub;
+        const originalUpdateHubRouting = hubRouting.updateHubRouting;
+        const originalPickOne = ui.pickOne;
+        const originalConfirmDestructiveAction = ui.confirmDestructiveAction;
+        const originalShowInputBox = vscode.window.showInputBox;
+        const originalShowInformationMessage = vscode.window.showInformationMessage;
+        let warning: { message: string; label: string; detail: string };
+
+        try {
+            (hubRouting as any).getSelectedHub = async () => selectedHub;
+            (hubRouting as any).updateHubRouting = async (
+                _selected: hubRouting.ISelectedHub,
+                _title: string,
+                mutate: (routing: RoutingProperties) => void,
+            ) => {
+                mutate(selectedHub.hub.properties.routing);
+            };
+            (ui as any).pickOne = async (items: vscode.QuickPickItem[], placeHolder: string) => {
+                if (placeHolder === "Enable this route?") {
+                    return items.find((item) => item.label === "Enabled");
+                }
+                return items[0];
+            };
+            (ui as any).confirmDestructiveAction = async (message: string, label: string, detail: string) => {
+                warning = { message, label, detail };
+            };
+            (vscode.window as any).showInputBox = async (options: vscode.InputBoxOptions) => options.value;
+            (vscode.window as any).showInformationMessage = async () => undefined;
+
+            await updateMessageRoute({ appendLine: () => undefined } as any, route.name);
+
+            assert.deepStrictEqual(warning, {
+                message: "Update this telemetry route?",
+                label: "Update Route",
+                detail: "Messages matching this enabled route will no longer be delivered "
+                    + "to the built-in 'events' endpoint by fallback routing.",
+            });
+            assert.strictEqual(route.isEnabled, true);
+        } finally {
+            (hubRouting as any).getSelectedHub = originalGetSelectedHub;
+            (hubRouting as any).updateHubRouting = originalUpdateHubRouting;
+            (ui as any).pickOne = originalPickOne;
+            (ui as any).confirmDestructiveAction = originalConfirmDestructiveAction;
+            (vscode.window as any).showInputBox = originalShowInputBox;
+            (vscode.window as any).showInformationMessage = originalShowInformationMessage;
+        }
+    });
 });

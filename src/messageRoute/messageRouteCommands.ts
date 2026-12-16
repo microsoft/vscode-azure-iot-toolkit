@@ -57,7 +57,7 @@ export async function createMessageRoute(
     const condition = await promptCondition(DEFAULT_CONDITION);
     const isEnabled = await pickEnabled(true);
 
-    await warnAboutFallbackDelivery(source, endpointName, isEnabled);
+    await warnAboutFallbackDelivery(source, endpointName, isEnabled, "Create");
 
     const route: RouteProperties = { name, source, endpointNames, condition, isEnabled };
 
@@ -95,6 +95,8 @@ export async function updateMessageRoute(
     const endpointNames = [endpointName];
     const condition = await promptCondition(current.condition ?? DEFAULT_CONDITION);
     const isEnabled = await pickEnabled(current.isEnabled !== false);
+
+    await warnAboutFallbackDelivery(source, endpointName, isEnabled, "Update");
 
     await updateHubRouting(selected, `Updating route '${targetName}'...`, (routing) => {
         const target = ensureRoutes(routing)[index];
@@ -166,7 +168,12 @@ function ensureRoutes(routing: RoutingProperties): RouteProperties[] {
     return routing.routes;
 }
 
-async function warnAboutFallbackDelivery(source: string, endpointName: string, isEnabled: boolean): Promise<void> {
+async function warnAboutFallbackDelivery(
+    source: string,
+    endpointName: string,
+    isEnabled: boolean,
+    action: "Create" | "Update",
+): Promise<void> {
     if (!isEnabled ||
         source !== KnownRoutingSource.DeviceMessages ||
         equalsIgnoreCase(endpointName, BUILT_IN_ENDPOINT_NAME)) {
@@ -174,8 +181,8 @@ async function warnAboutFallbackDelivery(source: string, endpointName: string, i
     }
 
     await confirmDestructiveAction(
-        "Create this telemetry route?",
-        "Create Route",
+        `${action} this telemetry route?`,
+        `${action} Route`,
         "Messages matching this enabled route will no longer be delivered to the built-in 'events' endpoint by fallback routing.",
     );
 }
