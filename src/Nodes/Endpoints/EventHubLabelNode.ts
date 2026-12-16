@@ -1,10 +1,10 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { RoutingEventHubProperties } from "@azure/arm-iothub";
 import { TokenCredential } from "@azure/core-auth";
 import * as vscode from "vscode";
 import { EventHubItem } from "../../Model/EventHubItem";
+import { SemanticEventHubEndpoint } from "../../semanticModels/models";
 import { INode } from "../INode";
 import { EventHubItemNode } from "./EventHubItemNode";
 
@@ -12,7 +12,7 @@ export class EventHubLabelNode implements INode {
     constructor(
         private credential: TokenCredential,
         private subscriptionId: string,
-        private eventHubProperties: RoutingEventHubProperties[],
+        private eventHubProperties: SemanticEventHubEndpoint[],
     ) {}
 
     public getTreeItem(): vscode.TreeItem {

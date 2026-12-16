@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { IotHubClient } from "@azure/arm-iothub";
 import * as vscode from "vscode";
+import { ensureLoggedIn } from "../../azureAuth";
 import { Constants } from "../../constants";
+import { getSelectedHub } from "../../messageEndpoint/hubRouting";
+import { ARM_SCOPE } from "../../semanticModels/constants";
 import { TelemetryClient } from "../../telemetryClient";
 import { Utility } from "../../utility";
-import { ensureLoggedIn, getCredential } from "../../azureAuth";
 import { CommandNode } from "../CommandNode";
 import { INode } from "../INode";
 import { RouteItemNode } from "./RouteItemNode";
@@ -28,7 +29,7 @@ export class RoutesLabelNode implements INode {
 
         try {
             const subscriptionId = Constants.ExtensionContext.globalState.get<string>(Constants.StateKeySubsID);
-            if (!subscriptionId || !(await ensureLoggedIn())) {
+            if (!subscriptionId || !(await ensureLoggedIn([ARM_SCOPE], false))) {
                 return [this.getSelectIoTHubCommandNode()];
             }
 
@@ -43,10 +44,9 @@ export class RoutesLabelNode implements INode {
                 return [this.getSelectIoTHubCommandNode()];
             }
 
-            const client = new IotHubClient(getCredential(), subscriptionId);
             let iothub;
             try {
-                iothub = await client.iotHubResource.get(resourceGroupName, hubName);
+                iothub = (await getSelectedHub(false)).hub;
             } catch (err) {
                 const statusCode = typeof err === "object" && err !== null && "statusCode" in err
                     ? (err as { statusCode?: number }).statusCode

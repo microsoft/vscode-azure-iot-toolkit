@@ -2,11 +2,19 @@
 // Licensed under the MIT license.
 
 import * as vscode from "vscode";
+import {
+    IMessagePayloadFormatProperties,
+    SemanticEndpointCollection,
+} from "../../semanticModels/models";
 import { INode } from "../INode";
 import { CustomEndpointItemNode } from "./CustomEndpointItemNode";
 
 export class CustomEndpointLabelNode implements INode {
-    constructor(private label: string, private properties: any[]) {
+    constructor(
+        private label: string,
+        private endpointCollection: SemanticEndpointCollection,
+        private properties: Array<{ name: string } & IMessagePayloadFormatProperties>,
+    ) {
     }
 
     public getTreeItem(): vscode.TreeItem {
@@ -18,6 +26,7 @@ export class CustomEndpointLabelNode implements INode {
     }
 
     public getChildren(): INode[] {
-        return this.properties.map((property) => new CustomEndpointItemNode(property.name));
+        return this.properties.map((property) =>
+            new CustomEndpointItemNode(property, this.endpointCollection));
     }
 }

@@ -17,6 +17,7 @@ suite("Message Route Tests", () => {
             endpointNames: ["custom-endpoint"],
             condition: "true",
             isEnabled: false,
+            dataSchema: "/subscriptions/sub/providers/Microsoft.DeviceRegistry/schemaVersions/1",
         };
         const selectedHub = {
             hubName: "hub-a",
@@ -56,13 +57,17 @@ suite("Message Route Tests", () => {
 
             await updateMessageRoute({ appendLine: () => undefined } as any, route.name);
 
-            assert.deepStrictEqual(firstItems, [KnownRoutingSource.MqttBrokerMessages, "custom-endpoint", "Disabled"]);
+            assert.deepStrictEqual(
+                firstItems,
+                [KnownRoutingSource.MqttBrokerMessages, "custom-endpoint", "Disabled", "Keep current value"],
+            );
             assert.deepStrictEqual(route, {
                 name: "route-a",
                 source: KnownRoutingSource.MqttBrokerMessages,
                 endpointNames: ["custom-endpoint"],
                 condition: "true",
                 isEnabled: false,
+                dataSchema: "/subscriptions/sub/providers/Microsoft.DeviceRegistry/schemaVersions/1",
             });
         } finally {
             (hubRouting as any).getSelectedHub = originalGetSelectedHub;

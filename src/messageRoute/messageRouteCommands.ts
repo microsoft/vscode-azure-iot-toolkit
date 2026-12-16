@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { IotHubDescription, KnownRoutingSource, RouteProperties, RoutingProperties } from "@azure/arm-iothub";
+import { KnownRoutingSource } from "@azure/arm-iothub";
 import * as vscode from "vscode";
 import { confirmDestructiveAction, pickOne, promptRequired, requireInput } from "../common/ui";
 import {
@@ -13,6 +13,12 @@ import {
     updateHubRouting,
     validateRoutingName,
 } from "../messageEndpoint/hubRouting";
+import {
+    SemanticIotHubDescription,
+    SemanticRouteProperties,
+    SemanticRoutingProperties,
+} from "../semanticModels/models";
+import { pickSchemaVersionReference } from "../semanticModels/schemaVersionPicker";
 
 const ROUTE_SOURCE_TYPES = Object.values(KnownRoutingSource)
     .filter((source) => source !== KnownRoutingSource.Invalid);
@@ -22,11 +28,11 @@ const BUILT_IN_ENDPOINT_NAME = "events";
 
 const DEFAULT_CONDITION = "true";
 
-function getRoutes(hub: IotHubDescription): RouteProperties[] {
+function getRoutes(hub: SemanticIotHubDescription): SemanticRouteProperties[] {
     return hub?.properties?.routing?.routes ?? [];
 }
 
-function getRoutableEndpointNames(hub: IotHubDescription): string[] {
+function getRoutableEndpointNames(hub: SemanticIotHubDescription): string[] {
     return [BUILT_IN_ENDPOINT_NAME, ...getCustomEndpointNames(hub)];
 }
 
@@ -56,10 +62,17 @@ export async function createMessageRoute(
 
     const condition = await promptCondition(DEFAULT_CONDITION);
     const isEnabled = await pickEnabled(true);
+    const dataSchema = await pickSchemaVersionReference({
+        expectedSchemaType: "MessageSchema",
+        subscriptionId: selected.subscriptionId,
+    });
 
     await warnAboutFallbackDelivery(source, endpointName, isEnabled, "Create");
 
-    const route: RouteProperties = { name, source, endpointNames, condition, isEnabled };
+    const route: SemanticRouteProperties = { name, source, endpointNames, condition, isEnabled };
+    if (dataSchema.kind === "set") {
+        route.dataSchema = dataSchema.resourceId;
+    }
 
     await updateHubRouting(selected, `Creating route '${name}'...`, (routing) => {
         ensureRoutes(routing).push(route);
@@ -95,15 +108,29 @@ export async function updateMessageRoute(
     const endpointNames = [endpointName];
     const condition = await promptCondition(current.condition ?? DEFAULT_CONDITION);
     const isEnabled = await pickEnabled(current.isEnabled !== false);
+    const dataSchema = await pickSchemaVersionReference({
+        expectedSchemaType: "MessageSchema",
+        subscriptionId: selected.subscriptionId,
+        currentResourceId: current.dataSchema,
+        allowRemove: true,
+    });
 
     await warnAboutFallbackDelivery(source, endpointName, isEnabled, "Update");
 
     await updateHubRouting(selected, `Updating route '${targetName}'...`, (routing) => {
-        const target = ensureRoutes(routing)[index];
+        const target = ensureRoutes(routing).find((route) => equalsIgnoreCase(route.name, targetName));
+        if (!target) {
+            throw new Error(`Route '${targetName}' no longer exists on IoT Hub '${selected.hubName}'.`);
+        }
         target.source = source;
         target.endpointNames = endpointNames;
         target.condition = condition;
         target.isEnabled = isEnabled;
+        if (dataSchema.kind === "set") {
+            target.dataSchema = dataSchema.resourceId;
+        } else if (dataSchema.kind === "remove") {
+            delete target.dataSchema;
+        }
     });
 
     outputChannel.appendLine(
@@ -163,7 +190,7 @@ export async function offerRouteForEndpoint(
     await createMessageRoute(outputChannel, endpointName, selectedHub);
 }
 
-function ensureRoutes(routing: RoutingProperties): RouteProperties[] {
+function ensureRoutes(routing: SemanticRoutingProperties): SemanticRouteProperties[] {
     routing.routes = routing.routes ?? [];
     return routing.routes;
 }
@@ -187,7 +214,7 @@ async function warnAboutFallbackDelivery(
     );
 }
 
-function validateRouteName(value: string, existing: RouteProperties[]): string | undefined {
+function validateRouteName(value: string, existing: SemanticRouteProperties[]): string | undefined {
     const nameError = validateRoutingName(value, "Route");
     if (nameError) {
         return nameError;
@@ -198,7 +225,7 @@ function validateRouteName(value: string, existing: RouteProperties[]): string |
     return undefined;
 }
 
-function suggestRouteName(endpointName: string, existing: RouteProperties[]): string {
+function suggestRouteName(endpointName: string, existing: SemanticRouteProperties[]): string {
     const base = `${endpointName}-route`.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 64);
     if (!existing.some((route) => equalsIgnoreCase(route.name, base))) {
         return base;
@@ -233,7 +260,7 @@ async function pickSourceType(currentValue?: string): Promise<string> {
     return picked.label;
 }
 
-async function pickEndpointName(hub: IotHubDescription, currentValue?: string): Promise<string> {
+async function pickEndpointName(hub: SemanticIotHubDescription, currentValue?: string): Promise<string> {
     const picked = await pickOne(
         moveCurrentFirst(getRoutableEndpointNames(hub), currentValue).map((name) => {
             const description = [];
@@ -278,7 +305,7 @@ function moveCurrentFirst(values: readonly string[], currentValue?: string): str
     ];
 }
 
-async function pickRouteName(routes: RouteProperties[], placeHolder: string): Promise<string> {
+async function pickRouteName(routes: SemanticRouteProperties[], placeHolder: string): Promise<string> {
     const picked = await pickOne(
         routes.map((route) => ({
             label: route.name,

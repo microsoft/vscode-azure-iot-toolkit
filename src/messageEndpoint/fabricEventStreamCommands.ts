@@ -2,10 +2,7 @@
 // Licensed under the MIT license.
 
 import {
-    IotHubDescription,
     KnownEventStreamAuthenticationType,
-    RoutingEventStreamProperties,
-    RoutingProperties,
 } from "@azure/arm-iothub";
 import * as vscode from "vscode";
 import {
@@ -24,6 +21,12 @@ import {
     updateHubRouting,
     validateRoutingName,
 } from "./hubRouting";
+import {
+    MessagePayloadFormat,
+    SemanticEventStreamEndpoint,
+    SemanticIotHubDescription,
+    SemanticRoutingProperties,
+} from "../semanticModels/models";
 
 // Matches the Azure CLI sentinel for the hub's system-assigned identity.
 export const SYSTEM_ASSIGNED_IDENTITY = "[system]";
@@ -41,11 +44,11 @@ export interface ICreatedFabricEventStreamEndpoint {
 
 export { validateGuid };
 
-export function getEventStreamEndpoints(hub: IotHubDescription): RoutingEventStreamProperties[] {
+export function getEventStreamEndpoints(hub: SemanticIotHubDescription): SemanticEventStreamEndpoint[] {
     return hub?.properties?.routing?.endpoints?.eventStreams ?? [];
 }
 
-function ensureEventStreams(routing: RoutingProperties): RoutingEventStreamProperties[] {
+function ensureEventStreams(routing: SemanticRoutingProperties): SemanticEventStreamEndpoint[] {
     routing.endpoints = routing.endpoints ?? {};
     routing.endpoints.eventStreams = routing.endpoints.eventStreams ?? [];
     return routing.endpoints.eventStreams;
@@ -87,8 +90,9 @@ export async function createFabricEventStreamEndpoint(
     const workspaceId = await promptFabricId("Workspace ID");
     const eventStreamId = await promptFabricId("Event stream ID");
     const sourceId = await promptFabricId("Source ID");
+    const messagePayloadFormat = await pickMessagePayloadFormat();
 
-    const endpoint: RoutingEventStreamProperties = {
+    const endpoint: SemanticEventStreamEndpoint = {
         name,
         endpointUri,
         entityPath,
@@ -98,6 +102,9 @@ export async function createFabricEventStreamEndpoint(
         eventStreamId,
         sourceId,
     };
+    if (messagePayloadFormat.action === "set") {
+        endpoint.messagePayloadFormat = messagePayloadFormat.value;
+    }
 
     await updateHubRouting(selected, `Creating Fabric event stream endpoint '${name}'...`, (routing) => {
         ensureEventStreams(routing).push(endpoint);
@@ -131,14 +138,21 @@ export async function updateFabricEventStreamEndpoint(
     const workspaceId = await promptOptionalGuid("Workspace ID", current.workspaceId);
     const eventStreamId = await promptOptionalGuid("Event stream ID", current.eventStreamId);
     const sourceId = await promptOptionalGuid("Source ID", current.sourceId);
+    const messagePayloadFormat = await pickMessagePayloadFormat(current.messagePayloadFormat, true);
 
-    if (entityPath === undefined && workspaceId === undefined && eventStreamId === undefined && sourceId === undefined) {
+    if (entityPath === undefined && workspaceId === undefined && eventStreamId === undefined &&
+        sourceId === undefined && messagePayloadFormat.action === "keep") {
         vscode.window.showInformationMessage("No changes made.");
         return;
     }
 
     await updateHubRouting(selected, `Updating Fabric event stream endpoint '${targetName}'...`, (routing) => {
-        const target = ensureEventStreams(routing)[index];
+        const target = ensureEventStreams(routing).find((endpoint) => equalsIgnoreCase(endpoint.name, targetName));
+        if (!target) {
+            throw new Error(
+                `Fabric event stream endpoint '${targetName}' no longer exists on IoT Hub '${selected.hubName}'.`,
+            );
+        }
         if (entityPath !== undefined) {
             target.entityPath = entityPath;
         }
@@ -151,13 +165,16 @@ export async function updateFabricEventStreamEndpoint(
         if (sourceId !== undefined) {
             target.sourceId = sourceId;
         }
+        if (messagePayloadFormat.action === "set") {
+            target.messagePayloadFormat = messagePayloadFormat.value;
+        }
     });
 
     outputChannel.appendLine(`[FabricEventStream] Updated endpoint '${targetName}' on IoT Hub '${selected.hubName}'.`);
     vscode.window.showInformationMessage(`Fabric event stream endpoint '${targetName}' updated.`);
 }
 
-export function buildEndpointIdentity(identity: string): RoutingEventStreamProperties["identity"] {
+export function buildEndpointIdentity(identity: string): SemanticEventStreamEndpoint["identity"] {
     return identity === SYSTEM_ASSIGNED_IDENTITY ? undefined : { userAssignedIdentity: identity };
 }
 
@@ -196,10 +213,38 @@ async function promptFabricId(label: string): Promise<string> {
     return promptForGuid(label, label, `${label} is required.`);
 }
 
-async function pickEndpointName(endpoints: RoutingEventStreamProperties[]): Promise<string> {
+async function pickEndpointName(endpoints: SemanticEventStreamEndpoint[]): Promise<string> {
     const picked = await pickOne(
         endpoints.map((endpoint) => ({ label: endpoint.name, description: endpoint.entityPath })),
         "Select an endpoint to update",
     );
     return picked.label;
+}
+
+interface IMessagePayloadFormatSelection {
+    action: "keep" | "set";
+    value?: MessagePayloadFormat;
+}
+
+async function pickMessagePayloadFormat(
+    currentValue?: MessagePayloadFormat,
+    allowKeep = false,
+): Promise<IMessagePayloadFormatSelection> {
+    const items: Array<vscode.QuickPickItem & IMessagePayloadFormatSelection> = [];
+    if (allowKeep || currentValue === undefined) {
+        items.push({
+            label: allowKeep ? "Keep current value" : "Leave unset",
+            description: currentValue ?? "No message payload format",
+            action: "keep",
+        });
+    }
+    for (const value of ["None", "DOObservationV1"] as MessagePayloadFormat[]) {
+        items.push({
+            label: value,
+            description: value === currentValue ? "current" : undefined,
+            action: "set",
+            value,
+        });
+    }
+    return pickOne(items, "Select the message payload format");
 }

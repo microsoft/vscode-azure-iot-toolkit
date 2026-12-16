@@ -1,22 +1,29 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { IotHubClient, IotHubDescription, RoutingProperties } from "@azure/arm-iothub";
 import { ensureLoggedIn, getCredential } from "../azureAuth";
 import { withProgress } from "../common/ui";
 import { Constants } from "../constants";
+import { ARM_SCOPE } from "../semanticModels/constants";
+import { HubRoutingClient } from "../semanticModels/hubRoutingClient";
+import {
+    SemanticIotHubDescription,
+    SemanticRoutingProperties,
+} from "../semanticModels/models";
 import { Utility } from "../utility";
 
 const NO_HUB_SELECTED_MSG = "Select an IoT Hub first.";
 
 export interface ISelectedHub {
-    client: IotHubClient;
-    hub: IotHubDescription;
+    client: HubRoutingClient;
+    hub: SemanticIotHubDescription;
+    resourceId: string;
+    subscriptionId: string;
     resourceGroupName: string;
     hubName: string;
 }
 
-export function getCustomEndpointNames(hub: IotHubDescription): string[] {
+export function getCustomEndpointNames(hub: SemanticIotHubDescription): string[] {
     const endpoints = hub?.properties?.routing?.endpoints;
     return [
         ...(endpoints?.eventHubs ?? []),
@@ -28,8 +35,8 @@ export function getCustomEndpointNames(hub: IotHubDescription): string[] {
     ].map((endpoint) => endpoint.name);
 }
 
-export async function getSelectedHub(): Promise<ISelectedHub> {
-    if (!(await ensureLoggedIn())) {
+export async function getSelectedHub(allowInteractive = true): Promise<ISelectedHub> {
+    if (!(await ensureLoggedIn([ARM_SCOPE], allowInteractive))) {
         throw new Error("Sign in to Azure first.");
     }
 
@@ -45,14 +52,21 @@ export async function getSelectedHub(): Promise<ISelectedHub> {
         throw new Error(NO_HUB_SELECTED_MSG);
     }
 
-    const client = new IotHubClient(getCredential(), subscriptionId);
-    const hub = await client.iotHubResource.get(resourceGroupName, hubName);
+    const client = new HubRoutingClient(getCredential());
+    const hub = await client.getHub(hubId);
 
-    return { client, hub, resourceGroupName, hubName };
+    return {
+        client,
+        hub,
+        resourceId: hubId,
+        subscriptionId,
+        resourceGroupName,
+        hubName,
+    };
 }
 
 export async function refreshSelectedHub(selected: ISelectedHub): Promise<ISelectedHub> {
-    const hub = await selected.client.iotHubResource.get(selected.resourceGroupName, selected.hubName);
+    const hub = await selected.client.getHub(selected.resourceId);
     return { ...selected, hub };
 }
 
@@ -60,18 +74,14 @@ export async function refreshSelectedHub(selected: ISelectedHub): Promise<ISelec
 export async function updateHubRouting(
     selected: ISelectedHub,
     title: string,
-    mutate: (routing: RoutingProperties) => void,
+    mutate: (routing: SemanticRoutingProperties) => void,
 ): Promise<void> {
-    const { client, hub, resourceGroupName, hubName } = selected;
-
-    hub.properties = hub.properties ?? {};
-    hub.properties.routing = hub.properties.routing ?? {};
-
-    mutate(hub.properties.routing);
-
     await withProgress(title, async () => {
-        const poller = await client.iotHubResource.beginCreateOrUpdate(resourceGroupName, hubName, hub, { ifMatch: hub.etag });
-        await poller.pollUntilDone();
+        const hub = await selected.client.getHub(selected.resourceId);
+        hub.properties = hub.properties ?? {};
+        hub.properties.routing = hub.properties.routing ?? {};
+        mutate(hub.properties.routing);
+        await selected.client.updateHub(hub);
     });
 }
 
