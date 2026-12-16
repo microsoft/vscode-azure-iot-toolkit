@@ -107,19 +107,21 @@ export class Simulator {
   }
 
   public async cancel() {
-    this.cancelToken = true;
+    if (this.processing) {
+      this.cancelToken = true;
+    }
   }
 
   public async telemetry(eventName: string, result: boolean, properties?: { [key: string]: string | number; }) {
     if (eventName === Constants.SimulatorLaunchEvent) {
-      TelemetryClient.sendEvent(eventName, {
+      await TelemetryClient.sendEvent(eventName, {
         Result: result ? "Success" : "Fail",
         [Constants.errorProperties.Message]: result ? undefined : String(properties.error),
         QuitWhenProcessing: this.isProcessing() ? "True" : "False",
       }, this.iotHubConnectionString);
     } else if (eventName === Constants.SimulatorSendEvent) {
       if (result) {
-        TelemetryClient.sendEvent(eventName, {
+        await TelemetryClient.sendEvent(eventName, {
           Result: "Success",
           DeviceNumber: String(properties.devices),
           IterationsPerDevice: "" + properties.numbers,
@@ -127,13 +129,13 @@ export class Simulator {
           MessageBodyType: "" + properties.messageBodyType,
         }, this.iotHubConnectionString);
       } else {
-        TelemetryClient.sendEvent(eventName, {
+        await TelemetryClient.sendEvent(eventName, {
           Result: "Fail",
           [Constants.errorProperties.Message]: "" + properties.reason,
         }, this.iotHubConnectionString);
       }
     } else if (eventName === Constants.SimulatorCloseEvent) {
-        TelemetryClient.sendEvent(eventName, {
+        await TelemetryClient.sendEvent(eventName, {
           Result: result ? "Success" : "Fail",
           IsReload: String(properties.reload),
           QuitWhenProcessing: this.isProcessing() ? "True" : "False",
@@ -238,6 +240,20 @@ export class Simulator {
           this.output("Invalid Operation.");
           return;
         }
+        const total = deviceIds.length * numbers;
+        if (!Number.isSafeInteger(numbers) ||
+          numbers <= 0 ||
+          numbers > MAX_MESSAGES_PER_DEVICE ||
+          !Number.isSafeInteger(total) ||
+          total > MAX_TOTAL_MESSAGES ||
+          !Number.isFinite(interval) ||
+          interval < 0) {
+          this.output(
+            `Invalid Operation. Send at most ${MAX_MESSAGES_PER_DEVICE} messages per device and ${MAX_TOTAL_MESSAGES} messages total.`,
+          );
+          return;
+        }
+        this.totalStatus = new SendStatus("Total", total);
         const iotHubConnectionString = this.iotHubConnectionString;
         const deviceConnectionStrings: string[] = [];
         for (const deviceId of deviceIds) {
@@ -260,6 +276,10 @@ export class Simulator {
             }
             this.deviceConnectionStringById.set(deviceId, deviceConnectionString);
           }
+          if (this.cancelToken) {
+            this.output("User aborted.");
+            return;
+          }
           if (!deviceConnectionString) {
             this.output("Device information is stale. Reopen the simulator and try again.");
             return;
@@ -273,6 +293,12 @@ export class Simulator {
           numbers,
           interval,
         );
+      } catch (error) {
+        this.output(`Failed to send messages: ${error.message}`);
+        vscode.window.showErrorMessage(
+          `Failed to send D2C messages: ${error.message}`,
+        );
+        throw error;
       } finally {
         this.processing = false;
         this.cancelToken = false;
@@ -327,31 +353,21 @@ export class Simulator {
   }
 
   private sendEventDoneCallback(
-    client,
-    aiEventName: string,
     status: SendStatus,
     totalStatus: SendStatus,
   ) {
-    return async (err, result) => {
-      const total = await status.getTotal();
+    return async (err) => {
       if (err) {
         await status.addFailed();
         await totalStatus.addFailed();
-      }
-      if (result) {
+      } else {
         await status.addSucceed();
         await totalStatus.addSucceed();
-      }
-      const sum = await status.sum();
-      if (sum === total) {
-        client.close(() => {
-          return;
-        });
       }
     };
   }
 
-  private async sendD2CMessageCore(
+  private sendD2CMessageCore(
     client: Client,
     message: any,
     status: SendStatus,
@@ -360,17 +376,18 @@ export class Simulator {
     const stringify = Utility.getConfig<boolean>(
       Constants.IoTHubD2CMessageStringifyKey,
     );
-    const msg = new Message(stringify ? JSON.stringify(message) : message);
+    const payload = stringify ? JSON.stringify(message) : message;
+    const msg = new Message(payload);
     // default to utf-8 encoding
     msg.contentEncoding = "utf-8";
-    // msg.contentType must either be `undefined` or `application/json`
-    msg.contentType = "application/json";
+    // Routing endpoints parse the body according to this content type.
+    if (Utility.isJsonString(payload)) {
+      msg.contentType = "application/json";
+    }
 
-    await client.sendEvent(
+    client.sendEvent(
       msg,
       this.sendEventDoneCallback(
-        client,
-        Constants.IoTHubAIMessageDoneEvent,
         status,
         totalStatus,
       ),
@@ -418,59 +435,75 @@ export class Simulator {
       );
       return;
     }
+    if (deviceConnectionStrings.some((connectionString) =>
+      !connectionString || !Utility.hasDeviceSharedAccessKey(connectionString))) {
+      throw new Error(
+        "D2C simulation requires a device with a symmetric key.",
+      );
+    }
     const startTime = new Date();
     this.output(
       `Start sending messages from ${deviceCount} device(s) to IoT Hub.`,
     );
-    const clients = [];
-    const statuses = [];
-    const ids = [];
+    const clients: Client[] = [];
+    const statuses: SendStatus[] = [];
+    const ids: number[] = [];
     this.totalStatus = new SendStatus("Total", total);
-    for (let i = 0; i < deviceCount; i++) {
-      clients.push(
-        await clientFromConnectionString(deviceConnectionStrings[i]),
-      );
-      statuses.push(
-        new SendStatus(
-          ConnectionString.parse(deviceConnectionStrings[i]).DeviceId,
-          numbers,
-        ),
-      );
-      ids.push(i);
-    }
-    for (let i = 0; i < numbers; i++) {
-      // No await here, beacause the interval should begin as soon as it called send(), not after it sent.
-      ids.map((j) => {
-        // We use a template so that each time the message can be randomly generated.
-        const generatedMessage = isTemplate
-        ? dummyjson.parse(template)
-        : template;
-        this.sendD2CMessageCore(
-          clients[j],
-          generatedMessage,
-          statuses[j],
-          this.totalStatus,
+    try {
+      for (let i = 0; i < deviceCount; i++) {
+        if (this.cancelToken) {
+          break;
+        }
+        clients.push(
+          await clientFromConnectionString(deviceConnectionStrings[i]),
         );
-      });
-      this.totalStatus.addSent(deviceCount);
-      if (this.cancelToken) {
-        break;
+        statuses.push(
+          new SendStatus(
+            ConnectionString.parse(deviceConnectionStrings[i]).DeviceId,
+            numbers,
+          ),
+        );
+        ids.push(i);
       }
-      if (i < numbers - 1) {
-        // There won"t be a delay after the last iteration.
-        await this.cancellableDelay(interval);
+      for (let i = 0; i < numbers; i++) {
+        if (this.cancelToken) {
+          break;
+        }
+        for (const j of ids) {
+          const generatedMessage = isTemplate
+            ? dummyjson.parse(template)
+            : template;
+          this.sendD2CMessageCore(
+            clients[j],
+            generatedMessage,
+            statuses[j],
+            this.totalStatus,
+          );
+        }
+        await this.totalStatus.addSent(deviceCount);
+        if (i < numbers - 1) {
+          await this.cancellableDelay(interval);
+        }
       }
-    }
-    const endTime = new Date();
-    this.output(
-      this.cancelToken ? `User aborted.` : `All device(s) finished sending in ${(endTime.getTime() - startTime.getTime()) /
-      1000} second(s).`,
-    );
-    while (
-      !this.cancelToken &&
-      await this.totalStatus.sum() !== await this.totalStatus.getTotal()
-    ) {
-      await this.delay(500);
+      const endTime = new Date();
+      this.output(
+        this.cancelToken ? `User aborted.` : `All device(s) finished sending in ${(endTime.getTime() - startTime.getTime()) /
+        1000} second(s).`,
+      );
+      while (
+        !this.cancelToken &&
+        await this.totalStatus.sum() !== await this.totalStatus.getTotal()
+      ) {
+        await this.delay(500);
+      }
+    } finally {
+      await Promise.all(clients.map(async (client) => {
+        try {
+          await client.close();
+        } catch (error) {
+          this.output(`Failed to close device client: ${error?.message ?? String(error)}`);
+        }
+      }));
     }
     this.output(
       `${await this.totalStatus.getSucceed()} succeeded, and ${await this.totalStatus.getFailed()} failed.`,

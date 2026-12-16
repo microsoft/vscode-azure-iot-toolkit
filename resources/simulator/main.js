@@ -244,9 +244,11 @@ const app = createApp({
         });
     },
     async polling() {
-      await axios.get(`${this.endpoint}/api/polling`).then(res => {
+      try {
+        const res = await axios.get(`${this.endpoint}/api/polling`);
         this.status = res.data;
-      });
+      } catch (error) {
+      }
       setTimeout(this.polling, 500);
     },
     async getInputDeviceList() {
@@ -347,13 +349,17 @@ const app = createApp({
     },
     async progressCancel() {
       this.cancelRequested = true;
-      await axios.post(`${this.endpoint}/api/cancel`, {
-        cancel: true
-      });
-      await axios.post(`${this.endpoint}/api/telemetry`, {
-        status: "Failed",
-        reason: "User Canceled"
-      });
+      try {
+        await axios.post(`${this.endpoint}/api/cancel`, {
+          cancel: true
+        });
+        await axios.post(`${this.endpoint}/api/telemetry`, {
+          status: "Failed",
+          reason: "User Canceled"
+        });
+      } catch (error) {
+        this.cancelRequested = false;
+      }
     },
     async persistInputs() {
       const inputs = {
