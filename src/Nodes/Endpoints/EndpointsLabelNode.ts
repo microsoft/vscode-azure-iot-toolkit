@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { IotHubClient } from "@azure/arm-iothub";
 import * as vscode from "vscode";
+import { ensureLoggedIn, getCredential } from "../../azureAuth";
 import { Constants } from "../../constants";
+import { getSelectedHub } from "../../messageEndpoint/hubRouting";
+import { ARM_SCOPE } from "../../semanticModels/constants";
 import { TelemetryClient } from "../../telemetryClient";
 import { Utility } from "../../utility";
-import { ensureLoggedIn, getCredential } from "../../azureAuth";
 import { CommandNode } from "../CommandNode";
 import { INode } from "../INode";
 import { BuiltInEndpointLabelNode } from "./BuiltInEndpointLabelNode";
@@ -31,20 +32,35 @@ export class EndpointsLabelNode implements INode {
 
         try {
             const subscriptionId = Constants.ExtensionContext.globalState.get<string>(Constants.StateKeySubsID);
-            if (!subscriptionId || !(await ensureLoggedIn())) {
+            if (!subscriptionId || !(await ensureLoggedIn([ARM_SCOPE], false))) {
+                return [this.getSelectIoTHubCommandNode()];
+            }
+
+            const targetId = Constants.ExtensionContext.globalState.get<string>(
+                Constants.StateKeyIoTHubID,
+            );
+            if (!targetId) {
+                return [this.getSelectIoTHubCommandNode()];
+            }
+
+            const resourceGroupName = Utility.getResourceGroupNameFromId(targetId);
+            const hubName = targetId.split("/").pop();
+            if (!resourceGroupName || !hubName) {
                 return [this.getSelectIoTHubCommandNode()];
             }
 
             const credential = getCredential();
-            const client = new IotHubClient(credential, subscriptionId);
-            const iotHubIterator = client.iotHubResource.listBySubscription();
-            let iothub = undefined;
-            const targetId = Constants.ExtensionContext.globalState.get(Constants.StateKeyIoTHubID);
-            for await (const element of iotHubIterator) {
-                if (element.id === targetId) {
-                    iothub = element;
-                    break;
+            let iothub;
+            try {
+                iothub = (await getSelectedHub(false)).hub;
+            } catch (err) {
+                const statusCode = typeof err === "object" && err !== null && "statusCode" in err
+                    ? (err as { statusCode?: number }).statusCode
+                    : undefined;
+                if (statusCode === 404) {
+                    return [this.getSelectIoTHubCommandNode()];
                 }
+                throw err;
             }
             TelemetryClient.sendEvent(Constants.IoTHubAILoadEndpointsTreeDoneEvent, { Result: "Success" });
 
@@ -52,12 +68,18 @@ export class EndpointsLabelNode implements INode {
                 return [this.getSelectIoTHubCommandNode()];
             }
 
+            const endpoints = iothub.properties?.routing?.endpoints ?? {};
             return [new BuiltInEndpointLabelNode(),
-                new EventHubLabelNode(credential, subscriptionId, iothub.properties.routing.endpoints.eventHubs),
-                new CustomEndpointLabelNode("Service Bus queue", iothub.properties.routing.endpoints.serviceBusQueues),
-                new CustomEndpointLabelNode("Service Bus topic", iothub.properties.routing.endpoints.serviceBusTopics),
-                new CustomEndpointLabelNode("Blob storage", iothub.properties.routing.endpoints.storageContainers),
-                new EventStreamLabelNode(iothub.properties.routing.endpoints.eventStreams)];
+                new EventHubLabelNode(credential, subscriptionId, endpoints.eventHubs ?? []),
+                new CustomEndpointLabelNode("Service Bus queue", "serviceBusQueues", endpoints.serviceBusQueues ?? []),
+                new CustomEndpointLabelNode("Service Bus topic", "serviceBusTopics", endpoints.serviceBusTopics ?? []),
+                new CustomEndpointLabelNode("Blob storage", "storageContainers", endpoints.storageContainers ?? []),
+                new CustomEndpointLabelNode(
+                    "Cosmos DB SQL containers",
+                    "cosmosDBSqlContainers",
+                    endpoints.cosmosDBSqlContainers ?? [],
+                ),
+                new EventStreamLabelNode(endpoints.eventStreams ?? [])];
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             TelemetryClient.sendEvent(Constants.IoTHubAILoadEndpointsTreeDoneEvent, { Result: "Fail", [Constants.errorProperties.Message]: message });

@@ -5,7 +5,7 @@ import { TokenCredential, AccessToken } from "@azure/core-auth";
 import { SubscriptionClient, Subscription } from "@azure/arm-subscriptions";
 import * as vscode from "vscode";
 
-const AZURE_SCOPES = ["https://management.azure.com/.default"];
+export const AZURE_SCOPES = ["https://management.azure.com/.default"];
 
 /**
  * TokenCredential backed by VS Code's built-in Microsoft authentication provider.
@@ -33,10 +33,10 @@ export class VSCodeTokenCredential implements TokenCredential {
  * Prompts for login if no session exists.
  * @returns true if a session exists after the call
  */
-export async function ensureLoggedIn(): Promise<boolean> {
-    let session = await vscode.authentication.getSession("microsoft", AZURE_SCOPES, { createIfNone: false });
-    if (!session) {
-        session = await vscode.authentication.getSession("microsoft", AZURE_SCOPES, { createIfNone: true });
+export async function ensureLoggedIn(scopes: string[] = AZURE_SCOPES, allowInteractive = true): Promise<boolean> {
+    let session = await vscode.authentication.getSession("microsoft", scopes, { createIfNone: false });
+    if (!session && allowInteractive) {
+        session = await vscode.authentication.getSession("microsoft", scopes, { createIfNone: true });
     }
     return !!session;
 }

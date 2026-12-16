@@ -35,6 +35,7 @@
     "onView:iotHubDevices",
     "onView:iotDpsExplorer",
     "onView:iotHubExplorer",
+    "onView:iotSemanticModelsExplorer",
     "onCommand:azure-iot-toolkit.sendD2CMessage",
     "onCommand:azure-iot-toolkit.startMonitorIoTHubMessage",
     "onCommand:azure-iot-toolkit.sendC2DMessage",
@@ -103,6 +104,10 @@
         {
           "id": "iotDpsExplorer",
           "name": "IoT Hub Device Provisioning Service"
+        },
+        {
+          "id": "iotSemanticModelsExplorer",
+          "name": "IoT Semantic Models (Preview)"
         }
       ]
     },
@@ -373,6 +378,145 @@
           "light": "resources/light/refresh.svg",
           "dark": "resources/dark/refresh.svg"
         }
+      },
+      {
+        "command": "azure-iot-hub.setMessagePayloadFormat",
+        "title": "Set Message Payload Format",
+        "category": "Azure IoT Hub"
+      },
+      {
+        "command": "azure-iot-hub.resetMessagePayloadFormat",
+        "title": "Reset Message Payload Format",
+        "category": "Azure IoT Hub"
+      },
+      {
+        "command": "azure-iot-dps.signInForDataAccess",
+        "title": "Sign in for DPS Data Access",
+        "category": "Azure IoT Hub Device Provisioning Service"
+      },
+      {
+        "command": "azure-iot-dps.viewEnrollmentProperties",
+        "title": "View Properties",
+        "category": "Azure IoT Hub Device Provisioning Service"
+      },
+      {
+        "command": "azure-iot-dps.assignThingModel",
+        "title": "Assign or Replace Thing Model",
+        "category": "Azure IoT Hub Device Provisioning Service"
+      },
+      {
+        "command": "azure-iot-dps.removeThingModel",
+        "title": "Remove Thing Model",
+        "category": "Azure IoT Hub Device Provisioning Service"
+      },
+      {
+        "command": "azure-iot-dps.copyThingModel",
+        "title": "Copy Thing Model Resource ID",
+        "category": "Azure IoT Hub Device Provisioning Service"
+      },
+      {
+        "command": "azure-iot-semantic-models.loadMore",
+        "title": "Load More",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.refresh",
+        "title": "Refresh",
+        "category": "Azure IoT Semantic Models",
+        "icon": {
+          "light": "resources/light/refresh.svg",
+          "dark": "resources/dark/refresh.svg"
+        }
+      },
+      {
+        "command": "azure-iot-semantic-models.createSchemaRegistry",
+        "title": "Create Schema Registry",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.viewSchemaRegistry",
+        "title": "View Properties",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.updateSchemaRegistry",
+        "title": "Update Metadata and Identities",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.deleteSchemaRegistry",
+        "title": "Delete Schema Registry",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.createSchema",
+        "title": "Create Schema",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.viewSchema",
+        "title": "View Properties",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.deleteSchema",
+        "title": "Delete Schema",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.createSchemaVersion",
+        "title": "Create Schema Version from File",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.viewSchemaVersion",
+        "title": "View Properties",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.openSchemaVersionContent",
+        "title": "Open Content",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.saveSchemaVersionContent",
+        "title": "Save Content",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.copySchemaVersionResourceId",
+        "title": "Copy Resource ID",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.deleteSchemaVersion",
+        "title": "Delete Schema Version",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.createRegistryDevice",
+        "title": "Create Registry Device",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.viewRegistryDevice",
+        "title": "View Properties",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.assignRegistryDeviceThingModel",
+        "title": "Assign or Replace Thing Model",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.removeRegistryDeviceThingModel",
+        "title": "Remove Thing Model",
+        "category": "Azure IoT Semantic Models"
+      },
+      {
+        "command": "azure-iot-semantic-models.copyRegistryDeviceThingModel",
+        "title": "Copy Thing Model Resource ID",
+        "category": "Azure IoT Semantic Models"
       }
     ],
     "menus": {
@@ -455,6 +599,11 @@
         {
           "command": "azure-iot-hub.refresh",
           "when": "view == iotHubExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "azure-iot-semantic-models.refresh",
+          "when": "view == iotSemanticModelsExplorer",
           "group": "navigation"
         }
       ],
@@ -694,6 +843,16 @@
           "group": "azure-iot-hub@1"
         },
         {
+          "command": "azure-iot-hub.setMessagePayloadFormat",
+          "when": "view == iotHubDevices && (viewItem == event-hub || viewItem == custom-endpoint || viewItem == event-stream)",
+          "group": "azure-iot-hub@2"
+        },
+        {
+          "command": "azure-iot-hub.resetMessagePayloadFormat",
+          "when": "view == iotHubDevices && (viewItem == event-hub || viewItem == custom-endpoint || viewItem == event-stream)",
+          "group": "azure-iot-hub@3"
+        },
+        {
           "command": "azure-iot-toolkit.startMonitorIoTHubMessageWithAbbreviation",
           "when": "view == iotHubDevices && viewItem == events"
         },
@@ -709,6 +868,26 @@
         {
           "command": "azure-iot-dps.refresh",
           "when": "view == iotDpsExplorer && viewItem == azureextensionui.azureSubscription"
+        },
+        {
+          "command": "azure-iot-dps.viewEnrollmentProperties",
+          "when": "view == iotDpsExplorer && (viewItem == dpsEnrollment || viewItem == dpsEnrollmentGroup)",
+          "group": "azure-iot-dps@1"
+        },
+        {
+          "command": "azure-iot-dps.assignThingModel",
+          "when": "view == iotDpsExplorer && (viewItem == dpsEnrollment || viewItem == dpsEnrollmentGroup)",
+          "group": "azure-iot-dps@2"
+        },
+        {
+          "command": "azure-iot-dps.removeThingModel",
+          "when": "view == iotDpsExplorer && (viewItem == dpsEnrollment || viewItem == dpsEnrollmentGroup)",
+          "group": "azure-iot-dps@3"
+        },
+        {
+          "command": "azure-iot-dps.copyThingModel",
+          "when": "view == iotDpsExplorer && (viewItem == dpsEnrollment || viewItem == dpsEnrollmentGroup)",
+          "group": "azure-iot-dps@4"
         },
         {
           "command": "azure-iot-hub.setIoTHub",
@@ -732,6 +911,96 @@
           "command": "azure-iot-hub.deleteMessageRoute",
           "when": "view == iotHubDevices && viewItem == message-route",
           "group": "azure-iot-hub@2"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchemaRegistry",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaRegistries",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchemaRegistry",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaRegistry",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.updateSchemaRegistry",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaRegistry",
+          "group": "azure-iot-semantic-models@2"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchemaRegistry",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaRegistry",
+          "group": "azure-iot-semantic-models@3"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchema",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemas",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchema",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchema",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchemaVersion",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchema",
+          "group": "azure-iot-semantic-models@2"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchema",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchema",
+          "group": "azure-iot-semantic-models@3"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchemaVersion",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaVersion",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.openSchemaVersionContent",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaVersion",
+          "group": "azure-iot-semantic-models@2"
+        },
+        {
+          "command": "azure-iot-semantic-models.saveSchemaVersionContent",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaVersion",
+          "group": "azure-iot-semantic-models@3"
+        },
+        {
+          "command": "azure-iot-semantic-models.copySchemaVersionResourceId",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaVersion",
+          "group": "azure-iot-semantic-models@4"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchemaVersion",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticSchemaVersion",
+          "group": "azure-iot-semantic-models@5"
+        },
+        {
+          "command": "azure-iot-semantic-models.createRegistryDevice",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticRegistryDevices",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewRegistryDevice",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticRegistryDevice",
+          "group": "azure-iot-semantic-models@1"
+        },
+        {
+          "command": "azure-iot-semantic-models.assignRegistryDeviceThingModel",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticRegistryDevice",
+          "group": "azure-iot-semantic-models@2"
+        },
+        {
+          "command": "azure-iot-semantic-models.removeRegistryDeviceThingModel",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticRegistryDevice",
+          "group": "azure-iot-semantic-models@3"
+        },
+        {
+          "command": "azure-iot-semantic-models.copyRegistryDeviceThingModel",
+          "when": "view == iotSemanticModelsExplorer && viewItem == semanticRegistryDevice",
+          "group": "azure-iot-semantic-models@4"
         }
       ],
       "editor/context": [
@@ -817,6 +1086,106 @@
         {
           "command": "azure-iot-hub.loadMore",
           "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.loadMore",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-dps.viewEnrollmentProperties",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-dps.assignThingModel",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-dps.removeThingModel",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-dps.copyThingModel",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-hub.setMessagePayloadFormat",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-hub.resetMessagePayloadFormat",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchemaRegistry",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchemaRegistry",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.updateSchemaRegistry",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchemaRegistry",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchema",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchema",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchema",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.createSchemaVersion",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewSchemaVersion",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.openSchemaVersionContent",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.saveSchemaVersionContent",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.copySchemaVersionResourceId",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.deleteSchemaVersion",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.createRegistryDevice",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.viewRegistryDevice",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.assignRegistryDeviceThingModel",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.removeRegistryDeviceThingModel",
+          "when": "never"
+        },
+        {
+          "command": "azure-iot-semantic-models.copyRegistryDeviceThingModel",
+          "when": "never"
         }
       ]
     },
@@ -880,6 +1249,15 @@
           "type": "number",
           "default": 60,
           "description": "%azure-iot-toolkit.configuration.treeViewAutoRefreshIntervalInSeconds.description%"
+        },
+        "azure-iot-toolkit.semanticModels.adrArmEndpoint": {
+          "type": "string",
+          "enum": [
+            "https://management.azure.com",
+            "https://centraluseuap.management.azure.com"
+          ],
+          "default": "https://management.azure.com",
+          "description": "Approved ARM endpoint for IoT Semantic Models preview resources."
         }
       }
     },

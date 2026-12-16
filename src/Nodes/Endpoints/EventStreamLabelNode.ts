@@ -1,14 +1,14 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { RoutingEventStreamProperties } from "@azure/arm-iothub";
 import * as vscode from "vscode";
+import { SemanticEventStreamEndpoint } from "../../semanticModels/models";
 import { CommandNode } from "../CommandNode";
 import { INode } from "../INode";
 import { EventStreamItemNode } from "./EventStreamItemNode";
 
 export class EventStreamLabelNode implements INode {
-    constructor(private eventStreams: RoutingEventStreamProperties[]) {
+    constructor(private eventStreams: SemanticEventStreamEndpoint[]) {
     }
 
     public getTreeItem(): vscode.TreeItem {

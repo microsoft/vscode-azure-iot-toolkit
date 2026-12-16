@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { RouteProperties } from "@azure/arm-iothub";
 import * as vscode from "vscode";
+import { SemanticRouteProperties } from "../../semanticModels/models";
+import { formatSchemaVersionReference } from "../../semanticModels/resourceIds";
 import { INode } from "../INode";
 
 export class RouteItemNode implements INode {
-    constructor(private route: RouteProperties) {
+    constructor(private route: SemanticRouteProperties) {
     }
 
     public get name(): string {
@@ -19,13 +20,17 @@ export class RouteItemNode implements INode {
         const disabled = this.route.isEnabled === false;
 
         treeItem.contextValue = "message-route";
-        treeItem.description = `${this.route.source} -> ${endpoints}${disabled ? " (disabled)" : ""}`;
+        const schema = this.route.dataSchema ?
+            ` - Schema: ${formatSchemaVersionReference(this.route.dataSchema)}` :
+            "";
+        treeItem.description = `${this.route.source} -> ${endpoints}${disabled ? " (disabled)" : ""}${schema}`;
         treeItem.iconPath = new vscode.ThemeIcon(disabled ? "circle-slash" : "arrow-right");
         treeItem.tooltip = [
             `Source: ${this.route.source ?? ""}`,
             `Endpoints: ${endpoints}`,
             `Condition: ${this.route.condition ?? "true"}`,
             `Enabled: ${!disabled}`,
+            `Data schema: ${this.route.dataSchema ?? "None"}`,
         ].join("\n");
         return treeItem;
     }

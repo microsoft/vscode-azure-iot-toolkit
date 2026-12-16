@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import { AzExtTreeDataProvider, AzExtTreeItem, IActionContext } from "@microsoft/vscode-azext-utils";
 import { DpsResourceExplorer } from "./dpsResourceExplorer";
 import { DpsResourceTreeItem } from "./Nodes/DPS/DpsResourceTreeItem";
+import { DpsEnrollmentTreeItem } from "./Nodes/DPS/DpsEnrollmentTreeItems";
 
 export class AzureDpsExplorer {
     private _dpsResourceExplorer: DpsResourceExplorer;
@@ -23,5 +24,25 @@ export class AzureDpsExplorer {
 
     public async refresh(actionContext: IActionContext, node?: AzExtTreeItem): Promise<void> {
         return this._dpsResourceExplorer.refresh(actionContext, node);
+    }
+
+    public async signInForDataAccess(actionContext: IActionContext): Promise<void> {
+        return this._dpsResourceExplorer.signInForDataAccess(actionContext);
+    }
+
+    public async viewEnrollmentProperties(node: DpsEnrollmentTreeItem): Promise<void> {
+        return this._dpsResourceExplorer.viewEnrollmentProperties(node);
+    }
+
+    public async assignThingModel(node: DpsEnrollmentTreeItem): Promise<void> {
+        return this._dpsResourceExplorer.assignThingModel(node);
+    }
+
+    public async removeThingModel(node: DpsEnrollmentTreeItem): Promise<void> {
+        return this._dpsResourceExplorer.removeThingModel(node);
+    }
+
+    public async copyThingModel(node: DpsEnrollmentTreeItem): Promise<void> {
+        return this._dpsResourceExplorer.copyThingModel(node);
     }
 }

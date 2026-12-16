@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { UserCancelledError } from "@microsoft/vscode-azext-utils";
+import { openReadOnlyContent, UserCancelledError } from "@microsoft/vscode-azext-utils";
 import * as vscode from "vscode";
 
 const GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -106,4 +106,15 @@ export async function withProgress<T>(title: string, task: () => Promise<T>): Pr
         { location: vscode.ProgressLocation.Notification, title, cancellable: false },
         async () => task(),
     );
+}
+
+export async function openReadOnlyJson(node: { label: string; fullId: string }, data: unknown): Promise<void> {
+    let indentation = "\t";
+    const config = vscode.workspace.getConfiguration("editor");
+    if (config.get<boolean>("insertSpaces")) {
+        const tabSize = config.get<unknown>("tabSize");
+        indentation = " ".repeat(typeof tabSize === "number" && tabSize >= 0 ? tabSize : 4);
+    }
+
+    await openReadOnlyContent(node, JSON.stringify(data, undefined, indentation), ".json");
 }

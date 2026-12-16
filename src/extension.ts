@@ -15,7 +15,9 @@ import { DeviceTree } from "./deviceTree";
 import { Executor } from "./executor";
 import { DeviceNode } from "./Nodes/DeviceNode";
 import { DpsAccountTreeItem } from "./Nodes/DPS/DpsAccountTreeItem";
+import { DpsEnrollmentTreeItem } from "./Nodes/DPS/DpsEnrollmentTreeItems";
 import { DpsResourceTreeItem } from "./Nodes/DPS/DpsResourceTreeItem";
+import { CustomEndpointItemNode } from "./Nodes/Endpoints/CustomEndpointItemNode";
 import { EventHubItemNode } from "./Nodes/Endpoints/EventHubItemNode";
 import { EventStreamItemNode } from "./Nodes/Endpoints/EventStreamItemNode";
 import { INode } from "./Nodes/INode";
@@ -34,10 +36,27 @@ import {
 } from "./messageEndpoint/fabricEventStreamCommands";
 import { createMessageRoute, deleteMessageRoute, offerRouteForEndpoint, updateMessageRoute } from "./messageRoute/messageRouteCommands";
 import { RouteItemNode } from "./Nodes/Routes/RouteItemNode";
+import {
+    IMessagePayloadFormatTarget,
+    resetMessagePayloadFormat,
+    setMessagePayloadFormat,
+} from "./messageEndpoint/messagePayloadFormatCommands";
+import { SemanticModelCommands } from "./semanticModels/commands";
+import {
+    RegistryDeviceTreeItem,
+    RegistryDevicesTreeItem,
+    SchemaRegistriesTreeItem,
+    SchemaRegistryTreeItem,
+    SchemasTreeItem,
+    SchemaTreeItem,
+    SchemaVersionTreeItem,
+    SemanticModelsAccountTreeItem,
+} from "./semanticModels/treeItems";
 
 const AZ_EXT_REFRESH_COMMANDS = [
     "azure-iot-hub.refresh",
     "azure-iot-dps.refresh",
+    "azure-iot-semantic-models.refresh",
 ];
 
 async function refreshAllTreeViews(): Promise<void> {
@@ -294,6 +313,7 @@ function initializeTreeView(context: vscode.ExtensionContext) {
     registerUIExtensionVariables(uiExtensionVariables);
 
     activateDps(context, outputChannel);
+    activateSemanticModels(context, outputChannel);
     const azureIoTExplorer = activateIoTHub(context, outputChannel);
 
     const deviceTree = new DeviceTree(context);
@@ -320,6 +340,174 @@ function activateDps(context: vscode.ExtensionContext, outputChannel: vscode.Out
     registerCommand("azure-iot-dps.refresh", async (actionContext: IActionContext, node: AzExtTreeItem) => {
         await azureDpsExplorer.refresh(actionContext, node);
     });
+    registerCommand("azure-iot-dps.signInForDataAccess", async (actionContext: IActionContext) => {
+        await azureDpsExplorer.signInForDataAccess(actionContext);
+    });
+    registerCommand("azure-iot-dps.viewEnrollmentProperties", async (
+        _actionContext: IActionContext,
+        node?: DpsEnrollmentTreeItem,
+    ) => {
+        await azureDpsExplorer.viewEnrollmentProperties(requireNode(node, "DPS enrollment"));
+    });
+    registerCommand("azure-iot-dps.assignThingModel", async (
+        actionContext: IActionContext,
+        node?: DpsEnrollmentTreeItem,
+    ) => {
+        const target = requireNode(node, "DPS enrollment");
+        await azureDpsExplorer.assignThingModel(target);
+        await azureDpsExplorer.refresh(actionContext, target.parent);
+    });
+    registerCommand("azure-iot-dps.removeThingModel", async (
+        actionContext: IActionContext,
+        node?: DpsEnrollmentTreeItem,
+    ) => {
+        const target = requireNode(node, "DPS enrollment");
+        await azureDpsExplorer.removeThingModel(target);
+        await azureDpsExplorer.refresh(actionContext, target.parent);
+    });
+    registerCommand("azure-iot-dps.copyThingModel", async (
+        _actionContext: IActionContext,
+        node?: DpsEnrollmentTreeItem,
+    ) => {
+        await azureDpsExplorer.copyThingModel(requireNode(node, "DPS enrollment"));
+    });
+}
+
+function activateSemanticModels(context: vscode.ExtensionContext, outputChannel: vscode.OutputChannel): void {
+    const root = new SemanticModelsAccountTreeItem(undefined);
+    const provider = new AzExtTreeDataProvider(root, "azure-iot-semantic-models.loadMore");
+    const commands = new SemanticModelCommands(outputChannel);
+
+    context.subscriptions.push(root);
+    context.subscriptions.push(vscode.window.createTreeView(
+        "iotSemanticModelsExplorer",
+        { treeDataProvider: provider, showCollapseAll: true },
+    ));
+
+    registerCommand("azure-iot-semantic-models.loadMore", async (
+        actionContext: IActionContext,
+        node: AzExtTreeItem,
+    ) => provider.loadMore(node, actionContext));
+    registerCommand("azure-iot-semantic-models.refresh", async (
+        actionContext: IActionContext,
+        node?: AzExtTreeItem,
+    ) => provider.refresh(actionContext, node));
+
+    registerCommand("azure-iot-semantic-models.createSchemaRegistry", async (
+        actionContext: IActionContext,
+        node?: SchemaRegistriesTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema Registries");
+        await commands.createSchemaRegistry(target);
+        await provider.refresh(actionContext, target);
+    });
+    registerCommand("azure-iot-semantic-models.viewSchemaRegistry", async (
+        _actionContext: IActionContext,
+        node?: SchemaRegistryTreeItem,
+    ) => commands.viewSchemaRegistry(requireNode(node, "Schema Registry")));
+    registerCommand("azure-iot-semantic-models.updateSchemaRegistry", async (
+        actionContext: IActionContext,
+        node?: SchemaRegistryTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema Registry");
+        await commands.updateSchemaRegistry(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+    registerCommand("azure-iot-semantic-models.deleteSchemaRegistry", async (
+        actionContext: IActionContext,
+        node?: SchemaRegistryTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema Registry");
+        await commands.deleteSchemaRegistry(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+
+    registerCommand("azure-iot-semantic-models.createSchema", async (
+        actionContext: IActionContext,
+        node?: SchemasTreeItem,
+    ) => {
+        const target = requireNode(node, "Schemas");
+        await commands.createSchema(target);
+        await provider.refresh(actionContext, target);
+    });
+    registerCommand("azure-iot-semantic-models.viewSchema", async (
+        _actionContext: IActionContext,
+        node?: SchemaTreeItem,
+    ) => commands.viewSchema(requireNode(node, "Schema")));
+    registerCommand("azure-iot-semantic-models.deleteSchema", async (
+        actionContext: IActionContext,
+        node?: SchemaTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema");
+        await commands.deleteSchema(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+
+    registerCommand("azure-iot-semantic-models.createSchemaVersion", async (
+        actionContext: IActionContext,
+        node?: SchemaTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema");
+        await commands.createSchemaVersion(target);
+        await provider.refresh(actionContext, target);
+    });
+    registerCommand("azure-iot-semantic-models.viewSchemaVersion", async (
+        _actionContext: IActionContext,
+        node?: SchemaVersionTreeItem,
+    ) => commands.viewSchemaVersion(requireNode(node, "Schema Version")));
+    registerCommand("azure-iot-semantic-models.openSchemaVersionContent", async (
+        _actionContext: IActionContext,
+        node?: SchemaVersionTreeItem,
+    ) => commands.openSchemaVersionContent(requireNode(node, "Schema Version")));
+    registerCommand("azure-iot-semantic-models.saveSchemaVersionContent", async (
+        _actionContext: IActionContext,
+        node?: SchemaVersionTreeItem,
+    ) => commands.saveSchemaVersionContent(requireNode(node, "Schema Version")));
+    registerCommand("azure-iot-semantic-models.copySchemaVersionResourceId", async (
+        _actionContext: IActionContext,
+        node?: SchemaVersionTreeItem,
+    ) => commands.copySchemaVersionResourceId(requireNode(node, "Schema Version")));
+    registerCommand("azure-iot-semantic-models.deleteSchemaVersion", async (
+        actionContext: IActionContext,
+        node?: SchemaVersionTreeItem,
+    ) => {
+        const target = requireNode(node, "Schema Version");
+        await commands.deleteSchemaVersion(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+
+    registerCommand("azure-iot-semantic-models.createRegistryDevice", async (
+        actionContext: IActionContext,
+        node?: RegistryDevicesTreeItem,
+    ) => {
+        const target = requireNode(node, "Registry Devices");
+        await commands.createRegistryDevice(target);
+        await provider.refresh(actionContext, target);
+    });
+    registerCommand("azure-iot-semantic-models.viewRegistryDevice", async (
+        _actionContext: IActionContext,
+        node?: RegistryDeviceTreeItem,
+    ) => commands.viewRegistryDevice(requireNode(node, "Registry Device")));
+    registerCommand("azure-iot-semantic-models.assignRegistryDeviceThingModel", async (
+        actionContext: IActionContext,
+        node?: RegistryDeviceTreeItem,
+    ) => {
+        const target = requireNode(node, "Registry Device");
+        await commands.assignRegistryDeviceThingModel(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+    registerCommand("azure-iot-semantic-models.removeRegistryDeviceThingModel", async (
+        actionContext: IActionContext,
+        node?: RegistryDeviceTreeItem,
+    ) => {
+        const target = requireNode(node, "Registry Device");
+        await commands.removeRegistryDeviceThingModel(target);
+        await provider.refresh(actionContext, target.parent);
+    });
+    registerCommand("azure-iot-semantic-models.copyRegistryDeviceThingModel", async (
+        _actionContext: IActionContext,
+        node?: RegistryDeviceTreeItem,
+    ) => commands.copyRegistryDeviceThingModel(requireNode(node, "Registry Device")));
 }
 
 function getEventStreamNodeName(node?: INode): string | undefined {
@@ -328,6 +516,15 @@ function getEventStreamNodeName(node?: INode): string | undefined {
 
 function getRouteNodeName(node?: INode): string | undefined {
     return node instanceof RouteItemNode ? node.name : undefined;
+}
+
+function getMessagePayloadFormatTarget(node?: INode): IMessagePayloadFormatTarget {
+    if (node instanceof EventHubItemNode ||
+        node instanceof EventStreamItemNode ||
+        node instanceof CustomEndpointItemNode) {
+        return node;
+    }
+    throw new Error("Select a custom endpoint first.");
 }
 
 function activateIoTHub(context: vscode.ExtensionContext, outputChannel: vscode.OutputChannel) {
@@ -376,6 +573,22 @@ function activateIoTHub(context: vscode.ExtensionContext, outputChannel: vscode.
         vscode.commands.executeCommand("azure-iot-toolkit.refresh");
     });
 
+    registerCommand("azure-iot-hub.setMessagePayloadFormat", async (
+        _actionContext: IActionContext,
+        node?: INode,
+    ) => {
+        await setMessagePayloadFormat(outputChannel, getMessagePayloadFormatTarget(node));
+        vscode.commands.executeCommand("azure-iot-toolkit.refresh");
+    });
+
+    registerCommand("azure-iot-hub.resetMessagePayloadFormat", async (
+        _actionContext: IActionContext,
+        node?: INode,
+    ) => {
+        await resetMessagePayloadFormat(outputChannel, getMessagePayloadFormatTarget(node));
+        vscode.commands.executeCommand("azure-iot-toolkit.refresh");
+    });
+
     const messageRouteCommands: Array<[string, string, (name?: string) => Promise<void>]> = [
         ["createMessageRoute", Constants.IoTHubAICreateMessageRouteEvent, () => createMessageRoute(outputChannel)],
         ["updateMessageRoute", Constants.IoTHubAIUpdateMessageRouteEvent, (name) => updateMessageRoute(outputChannel, name)],
@@ -396,4 +609,11 @@ function activateIoTHub(context: vscode.ExtensionContext, outputChannel: vscode.
     }
 
     return azureIoTExplorer;
+}
+
+function requireNode<T>(node: T | undefined, label: string): T {
+    if (!node) {
+        throw new Error(`Select a ${label} first.`);
+    }
+    return node;
 }

@@ -74,23 +74,23 @@ suite("Fabric Event Stream Tests", () => {
         const latestHub = { etag: "new-etag" } as any;
         const calls: string[][] = [];
         const client = {
-            iotHubResource: {
-                get: async (resourceGroupName: string, hubName: string) => {
-                    calls.push([resourceGroupName, hubName]);
-                    return latestHub;
-                },
+            getHub: async (resourceId: string) => {
+                calls.push([resourceId]);
+                return latestHub;
             },
         } as any;
         const selected = {
             client,
             hub: { etag: "old-etag" } as any,
+            resourceId: "/subscriptions/sub/resourceGroups/resource-group/providers/Microsoft.Devices/IotHubs/original-hub",
+            subscriptionId: "sub",
             resourceGroupName: "resource-group",
             hubName: "original-hub",
         };
 
         const refreshed = await refreshSelectedHub(selected);
 
-        assert.deepStrictEqual(calls, [["resource-group", "original-hub"]]);
+        assert.deepStrictEqual(calls, [[selected.resourceId]]);
         assert.strictEqual(refreshed.client, client);
         assert.strictEqual(refreshed.hub, latestHub);
     });
