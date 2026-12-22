@@ -3,9 +3,11 @@
 
 import axios from "axios";
 import * as assert from "assert";
+import { Constants } from "../src/constants";
 import { DeviceItem } from "../src/Model/DeviceItem";
 import { Simulator } from "../src/simulator";
 import { LocalServer } from "../src/simulatorwebview/localserver";
+import { TelemetryClient } from "../src/telemetryClient";
 import { Utility } from "../src/utility";
 
 suite("Simulator Tests", () => {
@@ -43,8 +45,118 @@ suite("Simulator Tests", () => {
         } finally {
             (Utility as any).getFilteredDeviceList = originalGetFilteredDeviceList;
             (Utility as any).getDeviceConnectionString = originalGetDeviceConnectionString;
+            simulator.deviceConnectionStringById.clear();
             simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
             simulator.iotHubConnectionString = originalConnectionString;
+        }
+    });
+
+    test("uses the posted device count for successful send telemetry", async () => {
+        const originalSendEvent = TelemetryClient.sendEvent;
+        let sentProperties: { [key: string]: string } = {};
+
+        try {
+            (TelemetryClient as any).sendEvent = (_eventName: string, properties: { [key: string]: string }) => {
+                sentProperties = properties;
+            };
+
+            await Simulator.getInstance({} as any).telemetry(Constants.SimulatorSendEvent, true, {
+                devices: 2,
+                numbers: "3",
+                interval: "1000",
+                messageBodyType: "Plain Text",
+            });
+
+            assert.strictEqual(sentProperties.DeviceNumber, "2");
+        } finally {
+            (TelemetryClient as any).sendEvent = originalSendEvent;
+        }
+    });
+
+    test("preserves the send result when device client cleanup fails", async () => {
+        const mqtt = require("azure-iot-device-mqtt");
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalClientFromConnectionString = mqtt.clientFromConnectionString;
+        const originalOutput = simulator.output;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        const originalProcessing = simulator.processing;
+        const originalCancelToken = simulator.cancelToken;
+        const output: string[] = [];
+        const connectionString = "HostName=test.azure-devices.net;DeviceId=device-a;SharedAccessKey=a2V5";
+
+        try {
+            mqtt.clientFromConnectionString = () => ({
+                sendEvent: (_message, callback) => callback(undefined),
+                close: async () => {
+                    throw new Error("close failed");
+                },
+            });
+            simulator.output = (message: string) => output.push(message);
+            simulator.iotHubConnectionString = "HostName=test.azure-devices.net";
+            simulator.processing = false;
+            simulator.cancelToken = false;
+            simulator.deviceConnectionStringById.clear();
+            simulator.deviceConnectionStringById.set("device-a", connectionString);
+
+            await simulator.sendD2CMessage(["device-a"], "test", false, 1, 0);
+
+            assert.ok(output.includes("Failed to close device client: close failed"));
+            assert.ok(output.includes("1 succeeded, and 0 failed."));
+        } finally {
+            mqtt.clientFromConnectionString = originalClientFromConnectionString;
+            simulator.output = originalOutput;
+            simulator.iotHubConnectionString = originalConnectionString;
+            simulator.processing = originalProcessing;
+            simulator.cancelToken = originalCancelToken;
+            simulator.deviceConnectionStringById.clear();
+        }
+    });
+
+    test("does not start sending after cancellation during device lookup", async () => {
+        const simulator = Simulator.getInstance({} as any) as any;
+        const originalGetDeviceConnectionString = Utility.getDeviceConnectionString;
+        const originalSend = simulator.sendD2CMessageFromMultipleDevicesRepeatedly;
+        const originalConnectionString = simulator.iotHubConnectionString;
+        const originalProcessing = simulator.processing;
+        const originalCancelToken = simulator.cancelToken;
+        let resolveLookup: (connectionString: string) => void = () => undefined;
+        let markLookupStarted: () => void = () => undefined;
+        const lookupStarted = new Promise<void>((resolve) => {
+            markLookupStarted = resolve;
+        });
+        let sendStarted = false;
+
+        try {
+            simulator.iotHubConnectionString = "HostName=test.azure-devices.net";
+            simulator.processing = false;
+            simulator.cancelToken = false;
+            simulator.deviceConnectionStringById.clear();
+            (Utility as any).getDeviceConnectionString = async () => {
+                markLookupStarted();
+                return new Promise<string>((resolve) => {
+                    resolveLookup = resolve;
+                });
+            };
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = async () => {
+                sendStarted = true;
+            };
+
+            const sending = simulator.sendD2CMessage(["device-a"], "test", false, 1, 0);
+            await lookupStarted;
+            assert.strictEqual(simulator.getStatus().getTotal(), 1);
+            await simulator.cancel();
+            resolveLookup("HostName=test.azure-devices.net;DeviceId=device-a;SharedAccessKey=a2V5");
+            await sending;
+
+            assert.strictEqual(sendStarted, false);
+            assert.strictEqual(simulator.isProcessing(), false);
+        } finally {
+            (Utility as any).getDeviceConnectionString = originalGetDeviceConnectionString;
+            simulator.deviceConnectionStringById.clear();
+            simulator.sendD2CMessageFromMultipleDevicesRepeatedly = originalSend;
+            simulator.iotHubConnectionString = originalConnectionString;
+            simulator.processing = originalProcessing;
+            simulator.cancelToken = originalCancelToken;
         }
     });
 
