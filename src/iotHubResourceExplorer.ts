@@ -7,7 +7,7 @@ import { SubscriptionClient } from "@azure/arm-subscriptions";
 import * as vscode from "vscode";
 import { AzExtTreeDataProvider, AzExtTreeItem, IActionContext } from "@microsoft/vscode-azext-utils";
 import { IotHubClient, IotHubDescription, RoutingEventHubProperties, OperationInputs } from "@azure/arm-iothub";
-import { ensureLoggedIn, getCredential, getSubscriptions } from "./azureAuth";
+import { ensureLoggedIn, getSubscriptions, InaccessibleTenant, signInToTenant } from "./azureAuth";
 import { BaseExplorer } from "./baseExplorer";
 import { Constants } from "./constants";
 import { CredentialStore } from "./credentialStore";
@@ -19,6 +19,15 @@ import { SubscriptionItem } from "./Model/SubscriptionItem";
 import { IoTHubResourceTreeItem } from "./Nodes/IoTHub/IoTHubResourceTreeItem";
 import { TelemetryClient } from "./telemetryClient";
 import { Utility } from "./utility";
+
+class TenantSignInItem implements vscode.QuickPickItem {
+    public readonly label: string;
+    public readonly description: string;
+    constructor(public readonly tenant: InaccessibleTenant) {
+        this.label = `$(sign-in) Sign in to ${tenant.displayName}`;
+        this.description = tenant.reason;
+    }
+}
 
 export class IoTHubResourceExplorer extends BaseExplorer {
 
@@ -106,7 +115,7 @@ export class IoTHubResourceExplorer extends BaseExplorer {
                     clearInterval(intervalID);
                     outputChannel.appendLine("");
                     const newIotHubConnectionString = await this.updateAndStoreIoTHubInfo(subscriptionItem.credential,
-                        subscriptionItem.subscription.subscriptionId, iotHubDescription);
+                        subscriptionItem.subscription.subscriptionId, subscriptionItem.tenantId, iotHubDescription);
                     outputChannel.appendLine(`IoT Hub '${name}' is created.`);
                     (iotHubDescription as any).iotHubConnectionString = newIotHubConnectionString;
                     TelemetryClient.sendEvent(Constants.IoTHubAICreateDoneEvent, { Result: "Success" }, newIotHubConnectionString);
@@ -146,7 +155,7 @@ export class IoTHubResourceExplorer extends BaseExplorer {
             outputChannel.show();
             outputChannel.appendLine(`IoT Hub selected: ${iotHubItem.label}`);
             const iotHubConnectionString = await this.updateAndStoreIoTHubInfo(subscriptionItem.credential,
-                subscriptionItem.subscription.subscriptionId, iotHubItem.iotHubDescription);
+                subscriptionItem.subscription.subscriptionId, subscriptionItem.tenantId, iotHubItem.iotHubDescription);
             (iotHubItem.iotHubDescription as any).iotHubConnectionString = iotHubConnectionString;
             TelemetryClient.sendEvent("AZ.Select.IoTHub.Done", undefined, iotHubConnectionString);
             return iotHubItem.iotHubDescription;
@@ -162,7 +171,7 @@ export class IoTHubResourceExplorer extends BaseExplorer {
         vscode.commands.executeCommand("iotHubDevices.focus");
         const subContext = node.subscription;
         await this.updateAndStoreIoTHubInfo(subContext.credentials,
-            subContext.subscriptionId, node.iotHub);
+            subContext.subscriptionId, subContext.tenantId, node.iotHub);
     }
 
     public async loadMore(actionContext: IActionContext, node: AzExtTreeItem): Promise<void> {
@@ -228,15 +237,14 @@ export class IoTHubResourceExplorer extends BaseExplorer {
         return loggedIn;
     }
 
-    private async loadSubscriptionItems() {
-        const credential = getCredential();
-        const subs = await getSubscriptions(credential);
-        const subscriptionItems = subs.map((s) => new SubscriptionItem(s.subscription, credential));
+    private async loadSubscriptionItems(): Promise<Array<SubscriptionItem | TenantSignInItem>> {
+        const { subscriptions, inaccessibleTenants } = await getSubscriptions();
+        const subscriptionItems = subscriptions.map((s) => new SubscriptionItem(s.subscription, s.credential, s.tenantId));
         TelemetryClient.sendEvent("General.Load.Subscription", { SubscriptionCount: subscriptionItems.length.toString() });
-        if (subscriptionItems.length === 0) {
+        if (subscriptionItems.length === 0 && inaccessibleTenants.length === 0) {
             vscode.window.showInformationMessage("No subscription found. Please check your Azure account settings.");
         }
-        return subscriptionItems;
+        return [...subscriptionItems, ...inaccessibleTenants.map((tenant) => new TenantSignInItem(tenant))];
     }
 
     private async loadIoTHubItems(subscriptionItem: SubscriptionItem): Promise<IotHubItem[]> {
@@ -275,6 +283,7 @@ export class IoTHubResourceExplorer extends BaseExplorer {
     private async updateAndStoreIoTHubInfo(
         credentials: any,
         subscriptionId: string,
+        tenantId: string,
         iotHubDescription: IotHubDescription): Promise<string>
     {
         const iotHubConnectionString = await this.getIoTHubConnectionString(credentials,
@@ -285,7 +294,7 @@ export class IoTHubResourceExplorer extends BaseExplorer {
         await this.updateIoTHubConnectionString(iotHubConnectionString);
         vscode.commands.executeCommand("azure-iot-toolkit.refresh");
 
-        await Utility.storeIoTHubInfo(subscriptionId, iotHubDescription);
+        await Utility.storeIoTHubInfo(subscriptionId, tenantId, iotHubDescription);
         return iotHubConnectionString;
     }
     private async updateIoTHubEventHubConnectionString(eventHubConnectionString: string) {
@@ -311,18 +320,22 @@ export class IoTHubResourceExplorer extends BaseExplorer {
     }
 
     private async getOrSelectSubscriptionItem(outputChannel: vscode.OutputChannel, subscriptionId: string): Promise<SubscriptionItem> {
-        const credential = getCredential();
         if (subscriptionId) {
-            const subs = await getSubscriptions(credential);
-            const match = subs.find((s) => s.subscription.subscriptionId === subscriptionId);
+            const { subscriptions } = await getSubscriptions();
+            const match = subscriptions.find((s) => s.subscription.subscriptionId === subscriptionId);
             if (match) {
-                return new SubscriptionItem(match.subscription, credential);
+                return new SubscriptionItem(match.subscription, match.credential, match.tenantId);
             }
         } else {
-            const subscriptionItem = await vscode.window.showQuickPick(
+            const pickSubscription = () => vscode.window.showQuickPick(
                 this.loadSubscriptionItems(),
                 { placeHolder: "Select Subscription", ignoreFocusOut: true },
             );
+            let subscriptionItem = await pickSubscription();
+            while (subscriptionItem instanceof TenantSignInItem) {
+                await signInToTenant(subscriptionItem.tenant.tenantId);
+                subscriptionItem = await pickSubscription();
+            }
             if (subscriptionItem) {
                 outputChannel.show();
                 outputChannel.appendLine(`Subscription selected: ${subscriptionItem.label}`);

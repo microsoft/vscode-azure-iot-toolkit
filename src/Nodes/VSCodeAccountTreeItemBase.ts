@@ -1,13 +1,10 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-import { SubscriptionClient } from "@azure/arm-subscriptions";
 import { Environment } from "@azure/ms-rest-azure-env";
 import * as vscode from "vscode";
 import { AzExtParentTreeItem, AzExtTreeItem, IActionContext, ISubscriptionContext } from "@microsoft/vscode-azext-utils";
-import { getCredential } from "../azureAuth";
-
-const AZURE_SCOPES = ["https://management.azure.com/.default"];
+import { AZURE_SCOPES, getSubscriptions, InaccessibleTenant } from "../azureAuth";
 
 /**
  * Base tree item representing an Azure account.
@@ -39,31 +36,25 @@ export abstract class VSCodeAccountTreeItemBase extends AzExtParentTreeItem {
             return [new SignInTreeItem(this)];
         }
 
-        const credential = getCredential();
-        const client = new SubscriptionClient(credential);
-        const subscriptions: AzExtTreeItem[] = [];
-
-        for await (const sub of client.subscriptions.list()) {
-            if (!sub.subscriptionId) {
-                continue;
-            }
-            const cred = getCredential();
+        const { subscriptions, inaccessibleTenants } = await getSubscriptions();
+        const subscriptionItems: AzExtTreeItem[] = [];
+        for (const { subscription, tenantId, credential } of subscriptions) {
             const subContext: ISubscriptionContext = {
-                subscriptionDisplayName: sub.displayName || "",
-                subscriptionId: sub.subscriptionId,
-                subscriptionPath: `/subscriptions/${sub.subscriptionId}`,
-                tenantId: sub.tenantId || "",
+                subscriptionDisplayName: subscription.displayName || "",
+                subscriptionId: subscription.subscriptionId,
+                subscriptionPath: `/subscriptions/${subscription.subscriptionId}`,
+                tenantId,
                 userId: session.account.id,
-                credentials: cred,
-                createCredentialsForScopes: async () => cred as any,
+                credentials: credential,
+                createCredentialsForScopes: async () => credential as any,
                 environment: Environment.AzureCloud,
                 isCustomCloud: false,
             };
-            subscriptions.push(await this.createSubscriptionTreeItem(subContext));
+            subscriptionItems.push(await this.createSubscriptionTreeItem(subContext));
         }
 
-        this._subscriptionItems = subscriptions;
-        return subscriptions;
+        this._subscriptionItems = subscriptionItems;
+        return [...subscriptionItems, ...inaccessibleTenants.map((tenant) => new SignInTreeItem(this, tenant))];
     }
 
     public async pickTreeItemImpl(expectedContextValues: (string | RegExp)[]): Promise<AzExtTreeItem | undefined> {
@@ -103,14 +94,18 @@ export abstract class VSCodeSubscriptionTreeItemBase extends AzExtParentTreeItem
 }
 
 /**
- * Tree item shown when user is not signed in.
+ * Tree item shown when user is not signed in, or when one of their tenants cannot be read.
  */
 class SignInTreeItem extends AzExtTreeItem {
     public readonly contextValue = "azureSignIn";
-    public readonly label = "Sign in to Azure...";
+    public readonly label: string;
 
-    constructor(parent: AzExtParentTreeItem) {
+    constructor(parent: AzExtParentTreeItem, tenant?: InaccessibleTenant) {
         super(parent);
+        this.label = `Sign in to ${tenant?.displayName ?? "Azure"}...`;
+        this.id = tenant?.tenantId;
+        this.description = tenant?.reason;
         this.commandId = "azure-iot-toolkit.signInToAzure";
+        this.commandArgs = [tenant?.tenantId];
     }
 }

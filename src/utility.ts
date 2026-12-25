@@ -419,13 +419,15 @@ export class Utility {
         return message.enqueuedTimeUtc ? `[${message.enqueuedTimeUtc.toLocaleTimeString("en-US")}] ` : "";
     }
 
-    public static async storeIoTHubInfo(subscriptionId: string, iotHubDescription: IotHubDescription) {
+    public static async storeIoTHubInfo(subscriptionId: string, tenantId: string, iotHubDescription: IotHubDescription) {
         await Constants.ExtensionContext.globalState.update(Constants.StateKeySubsID, subscriptionId);
+        await Constants.ExtensionContext.globalState.update(Constants.StateKeyTenantID, tenantId);
         await Constants.ExtensionContext.globalState.update(Constants.StateKeyIoTHubID, iotHubDescription.id);
     }
 
     public static async deleteIoTHubInfo() {
         await Constants.ExtensionContext.globalState.update(Constants.StateKeySubsID, "");
+        await Constants.ExtensionContext.globalState.update(Constants.StateKeyTenantID, "");
         await Constants.ExtensionContext.globalState.update(Constants.StateKeyIoTHubID, "");
     }
 

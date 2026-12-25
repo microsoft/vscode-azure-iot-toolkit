@@ -34,7 +34,7 @@ export class EndpointsLabelNode implements INode {
                 return [this.getSelectIoTHubCommandNode()];
             }
 
-            const credential = getCredential();
+            const credential = getCredential(Constants.ExtensionContext.globalState.get<string>(Constants.StateKeyTenantID));
             const client = new IotHubClient(credential, subscriptionId);
             const iotHubIterator = client.iotHubResource.listBySubscription();
             let iothub = undefined;
