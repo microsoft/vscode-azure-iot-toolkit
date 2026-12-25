@@ -279,9 +279,11 @@ export class Utility {
                 }
             }
 
-            const deviceList: Promise<DeviceItem[]> = Utility.getFilteredDeviceList(iotHubConnectionString, onlyEdgeDevice);
-            deviceItem = await vscode.window.showQuickPick(deviceList as Promise<vscode.QuickPickItem[]>, { placeHolder: "Select an IoT Hub device" }) as DeviceItem;
-            return deviceItem;
+            // VS Code rejects quick pick items that have a tooltip (proposed API), so DeviceItem can't be passed directly.
+            const quickPickItems = Utility.getFilteredDeviceList(iotHubConnectionString, onlyEdgeDevice)
+                .then((devices) => devices.map((device) => ({ label: device.label, device })));
+            const selectedItem = await vscode.window.showQuickPick(quickPickItems, { placeHolder: "Select an IoT Hub device" });
+            return selectedItem?.device;
         } else {
             if (eventName) {
                 TelemetryClient.sendEvent(eventName, { entry: "contextMenu", deviceType: deviceItem.contextValue });
