@@ -896,7 +896,7 @@
     "@vscode/extension-telemetry": "^1.5.2",
     "ajv": "^8.20.0",
     "ajv-draft-04": "^1.0.0",
-    "axios": "^1.16.1",
+    "axios": "^1.22.0",
     "azure-iot-device-mqtt": "^1.16.4",
     "azure-iothub": "^1.16.6",
     "body-parser": "^1.18.2",
