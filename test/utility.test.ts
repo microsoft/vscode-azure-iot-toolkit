@@ -4,6 +4,7 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
 import { Constants } from "../src/constants";
+import { DeviceItem } from "../src/Model/DeviceItem";
 import { Utility } from "../src/utility";
 import { TestConstants } from "./constants";
 
@@ -57,5 +58,28 @@ suite("Utility Tests ", () => {
         assert.equal(Utility.isValidTargetCondition("tags.='Shanghai'"), false);
 
         assert.equal(Utility.isValidTargetCondition("tag.stauts='200'"), false);
+    });
+
+    test("should be able to pick a device that has a connection state", async () => {
+        const originalGetFilteredDeviceList = Utility.getFilteredDeviceList;
+        const device = new DeviceItem("device1", TestConstants.DeviceConnectionString, null, "Connected", null);
+        (Utility as any).getFilteredDeviceList = async () => [device];
+
+        let settled = false;
+        try {
+            const picked = Utility.getInputDevice(undefined, undefined, true, TestConstants.IotHubConnectionString)
+                .finally(() => { settled = true; });
+            const acceptUntilPicked = async () => {
+                while (!settled) {
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+                }
+            };
+            const [pickedDevice] = await Promise.all([picked, acceptUntilPicked()]);
+            assert.strictEqual(pickedDevice, device);
+        } finally {
+            settled = true;
+            (Utility as any).getFilteredDeviceList = originalGetFilteredDeviceList;
+        }
     });
 });
