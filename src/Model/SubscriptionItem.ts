@@ -11,6 +11,7 @@ export class SubscriptionItem implements QuickPickItem {
     constructor(
         public readonly subscription: Subscription,
         public readonly credential: TokenCredential,
+        public readonly tenantId: string,
     ) {
         this.label = subscription.displayName;
         this.description = subscription.subscriptionId;

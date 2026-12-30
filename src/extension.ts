@@ -10,6 +10,7 @@ import {
 import { AzureDpsExplorer } from "./azureDpsExplorer";
 import { AzureIoTExplorer } from "./azureIoTExplorer";
 import { Constants, DistributedSettingUpdateType } from "./constants";
+import { ensureLoggedIn, signInToTenant } from "./azureAuth";
 import { CredentialStore } from "./credentialStore";
 import { DeviceTree } from "./deviceTree";
 import { Executor } from "./executor";
@@ -33,9 +34,15 @@ export function activate(context: vscode.ExtensionContext) {
     TelemetryClient.sendEvent("extensionActivated");
 
     // Register Azure sign-in command (replaces azure-account.login)
-    context.subscriptions.push(vscode.commands.registerCommand("azure-iot-toolkit.signInToAzure", async () => {
-        await vscode.authentication.getSession("microsoft", ["https://management.azure.com/.default"], { createIfNone: true });
+    context.subscriptions.push(vscode.commands.registerCommand("azure-iot-toolkit.signInToAzure", async (tenantId?: string) => {
+        if (tenantId) {
+            await signInToTenant(tenantId);
+        } else {
+            await ensureLoggedIn();
+        }
         vscode.commands.executeCommand("azure-iot-toolkit.refresh");
+        vscode.commands.executeCommand("azure-iot-hub.refresh");
+        vscode.commands.executeCommand("azure-iot-dps.refresh");
     }));
 
     const { azureIoTExplorer, deviceTree } = initializeTreeView(context);

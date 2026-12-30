@@ -124,6 +124,7 @@ export class Constants {
     public static DeploymentJsonSchemaUrl = "http://json.schemastore.org/azure-iot-edge-deployment-2.0";
     public static CREATE_OPTIONS_MAX_CHUNKS = 8;
     public static StateKeySubsID = "subscriptionId";
+    public static StateKeyTenantID = "tenantId";
     public static StateKeyIoTHubID = "iothubid";
     public static SimulatorOutputChannelTitle = "Send D2C Messages";
     public static SimulatorProgressBarCancelLog = "You just canceled sending D2C messages.";
